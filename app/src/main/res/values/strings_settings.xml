@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">设置</string>
+    <string name="settings_back">返回</string>
+
+    <string name="settings_section_models">模型</string>
+    <string name="settings_anthropic_title">Claude</string>
+    <string name="settings_openai_title">OpenAI 兼容接口</string>
+    <string name="settings_openai_hint">填任何兼容 OpenAI 接口的服务地址，例如自己部署的网关。</string>
+    <string name="settings_api_key">API Key</string>
+    <string name="settings_api_key_show">显示</string>
+    <string name="settings_api_key_hide">隐藏</string>
+    <string name="settings_base_url">服务地址</string>
+    <string name="settings_base_url_optional">服务地址（可选，留空用官方地址）</string>
+    <string name="settings_base_url_placeholder">https://api.example.com/v1</string>
+    <string name="settings_model">默认模型</string>
+    <string name="settings_key_saved">已保存</string>
+    <string name="settings_key_saved_tail">已保存 ····%1$s</string>
+    <string name="settings_key_replace">更换</string>
+    <string name="settings_key_clear">清除</string>
+    <string name="settings_key_replace_cancel">取消更换</string>
+    <string name="settings_save">保存</string>
+    <string name="settings_saved_toast">已保存</string>
+    <string name="settings_fake_hint">没配置任何密钥时，可以先用内置的演示模型体验界面。</string>
+
+    <string name="settings_error_key_required">请填写 API Key</string>
+    <string name="settings_error_base_url_required">请填写服务地址</string>
+    <string name="settings_error_base_url_invalid">服务地址要以 http:// 或 https:// 开头</string>
+    <string name="settings_error_model_required">请填写模型名</string>
+
+    <string name="settings_section_phone">手机操作</string>
+    <string name="settings_pairing_title">无线调试与后台虚拟屏</string>
+    <string name="settings_pairing_desc">配对无线调试后，bot 可以在后台虚拟屏里干活，不占用你眼前的屏幕。</string>
+    <string name="settings_device_title">手机操作权限</string>
+    <string name="settings_device_desc">无障碍等权限：让 bot 能读屏、点击、输入、打开应用。</string>
+
+    <string name="settings_section_about">关于</string>
+    <string name="settings_about_name">kbot</string>
+    <string name="settings_about_version">版本 %1$s</string>
+    <string name="settings_about_desc">一群有性格的 bot，既能陪你聊天，也能替你操作手机。密钥只加密保存在这台手机上。</string>
+</resources>
