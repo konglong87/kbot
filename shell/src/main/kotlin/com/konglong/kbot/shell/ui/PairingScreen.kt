@@ -1,5 +1,9 @@
 package com.konglong.kbot.shell.ui
 
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.Icons
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -56,7 +60,7 @@ fun PairingScreen(module: ShellModule, onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.shell_pairing_title)) },
-                navigationIcon = { TextButton(onClick = onBack) { Text(stringResource(R.string.shell_back)) } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.shell_back)) } },
             )
         },
     ) { padding ->

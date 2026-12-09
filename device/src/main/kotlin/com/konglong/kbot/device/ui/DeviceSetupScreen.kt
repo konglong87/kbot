@@ -1,5 +1,9 @@
 package com.konglong.kbot.device.ui
 
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.Icons
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -66,7 +70,7 @@ fun DeviceSetupScreen(module: DeviceModule, onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.device_setup_title)) },
-                navigationIcon = { TextButton(onClick = onBack) { Text(stringResource(R.string.device_setup_back)) } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.device_setup_back)) } },
             )
         },
     ) { padding ->

@@ -2,6 +2,10 @@
 
 package com.konglong.kbot.ui.sessions
 
+import com.konglong.kbot.core.session.DisplayMode
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Layers
 import com.konglong.kbot.ui.components.tagline
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -291,7 +295,20 @@ private fun androidx.compose.foundation.lazy.LazyItemScope.SessionListItem(
                         Icon(Icons.Filled.MoreVert, stringResource(R.string.sessions_more), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
                     }
                 }
-                SessionStateTag(session.state, Modifier.padding(end = 12.dp))
+                Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (session.displayMode == DisplayMode.VIRTUAL) {
+                        // 在后台虚拟屏上干活的对话，给个小标签，免得用户以为它在抢眼前的屏幕
+                        Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.Layers, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(3.dp))
+                                Text(stringResource(R.string.sessions_tag_virtual), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    SessionStateTag(session.state)
+                }
             }
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {

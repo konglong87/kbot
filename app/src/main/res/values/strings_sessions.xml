@@ -29,4 +29,5 @@
     <string name="sessions_delete_title">删除这个对话？</string>
     <string name="sessions_delete_body">「%1$s」和里面的全部消息都会被删除，无法恢复。</string>
     <string name="sessions_unknown_bot">已删除的 bot</string>
+    <string name="sessions_tag_virtual">后台</string>
 </resources>
