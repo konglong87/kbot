@@ -48,7 +48,10 @@ class DemoModelProviderTest {
         result(scroll, "向下滚动 已执行。\n\n当前屏幕：\n#9 开关 \"深色主题\" [关] @9,9")
         val tap2 = next()!!
         assertEquals("9", tap2.input["node_id"]!!.jsonPrimitive.content)
-        result(tap2, "点击 已执行。\n\n当前屏幕：\n#9 开关 \"深色主题\" [开] @9,9")
+        result(tap2, "点击 已执行。\n\n当前屏幕：\n#9 开关 \"深色主题\" [关] @9,9")
+        val verify = next()!!
+        assertEquals("read_screen", verify.name)
+        result(verify, "#9 开关 \"深色主题\" [开] @9,9")
         val end = provider.decide(ModelRequest("fake", "", history, tools))
         assertTrue(end.toolUses.isEmpty())
         assertTrue(end.text.contains("搞定"), end.text)

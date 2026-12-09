@@ -3,6 +3,7 @@ package com.konglong.kbot.ui.chat
 import com.konglong.kbot.core.model.ContentBlock
 import com.konglong.kbot.core.model.Role
 import com.konglong.kbot.core.repo.StoredMessage
+import com.konglong.kbot.core.tool.ToolLabels
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -33,8 +34,7 @@ data class ToolStep(
 data class ToolOutcome(val isError: Boolean, val text: String, val images: List<ContentBlock.Image>) {
     /** 结果的一句话预览。 */
     val preview: String
-        get() = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(PREVIEW_MAX)
-            ?: if (images.isNotEmpty()) "［图片］" else ""
+        get() = ToolLabels.briefResult(text, PREVIEW_MAX).ifEmpty { if (images.isNotEmpty()) "［图片］" else "" }
 
     private companion object { const val PREVIEW_MAX = 80 }
 }
@@ -97,7 +97,7 @@ fun buildChatItems(messages: List<StoredMessage>, liveSummaries: Map<String, Str
                 }
                 is ContentBlock.ToolUse -> addStep(
                     key,
-                    ToolStep(block.id, block.name, liveSummaries[block.id] ?: summarizeToolInput(block.input), block.input, null),
+                    ToolStep(block.id, block.name, liveSummaries[block.id] ?: ToolLabels.describeCall(block.name, block.input), block.input, null),
                 )
                 is ContentBlock.ToolResult -> attachResult(block, key)
             }

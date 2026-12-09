@@ -31,9 +31,10 @@ internal class AccessibilityScreenReader(
             ?: throw IllegalStateException("无障碍服务没开启，请先在系统设置里开启 kbot 的无障碍服务。")
         val displayId = target.displayId
         // 界面切换的瞬间窗口可能暂时取不到，稍等再试
-        for (attempt in 1..4) {
+        // 冷启动的应用先显示启动画面，没有可读的节点，最多等 3 秒左右
+        for (attempt in 1..READ_ATTEMPTS) {
             readOnce(service, target, displayId)?.let { return@withContext it }
-            if (attempt < 4) delay(250)
+            if (attempt < READ_ATTEMPTS) delay(300)
         }
         throw IllegalStateException(
             if (displayId == 0) "读不到屏幕内容（窗口为空或应用不允许读取）。"
@@ -143,5 +144,6 @@ internal class AccessibilityScreenReader(
     private companion object {
         const val MAX_NODES = 2500
         const val MAX_DEPTH = 80
+        const val READ_ATTEMPTS = 10
     }
 }

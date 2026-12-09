@@ -170,7 +170,14 @@ internal class PhoneToolkit(
     /** 动作工具的公共流程：确认快照 → 敏感确认 → 执行 → 等界面稳定 → 读屏附在结果里。 */
     private suspend fun act(ctx: ToolContext, action: ScreenAction, describe: (ScreenSnapshot?) -> String): ToolResult {
         val screen = ctx.screen()
-        val before = recall(ctx.sessionId) ?: screen.read().also { remember(ctx.sessionId, it) }
+        // 刚建好的虚拟屏上还没有窗口，读不到屏；打开应用、返回、回桌面这类动作不依赖控件，照样执行。
+        val before: ScreenSnapshot? = recall(ctx.sessionId) ?: try {
+            screen.read().also { remember(ctx.sessionId, it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (action is ScreenAction.LaunchApp || action == ScreenAction.Back || action == ScreenAction.Home) null else throw e
+        }
 
         val ref = when (action) {
             is ScreenAction.TapNode -> action.nodeId
@@ -178,7 +185,7 @@ internal class PhoneToolkit(
             is ScreenAction.Scroll -> action.nodeId
             else -> null
         }
-        if (ref != null && NodeLabels.byId(before, ref) == null) {
+        if (ref != null && (before == null || NodeLabels.byId(before, ref) == null)) {
             return ToolResult.error("node_id $ref 不在最近一次读屏里（可能界面已经变了），请先调用 read_screen 再操作。")
         }
         val what = describe(before)
@@ -205,7 +212,7 @@ internal class PhoneToolkit(
             return ToolResult.text("$what 已执行，但重新读屏失败：${e.message ?: e::class.simpleName}。请调用 read_screen 看看现在的界面。")
         }
         remember(ctx.sessionId, after)
-        val unchanged = after.modelText == before.modelText
+        val unchanged = after.modelText == before?.modelText
         return ToolResult.text(
             buildString {
                 append(what).append(" 已执行。")
@@ -216,8 +223,8 @@ internal class PhoneToolkit(
     }
 
     /** 主屏的执行器认 node id；虚拟屏的只认坐标，在这里先换算。 */
-    private suspend fun perform(screen: ScreenController, action: ScreenAction, snap: ScreenSnapshot): ActionOutcome {
-        if (screen.target !is DisplayTarget.Virtual) return screen.perform(action)
+    private suspend fun perform(screen: ScreenController, action: ScreenAction, snap: ScreenSnapshot?): ActionOutcome {
+        if (screen.target !is DisplayTarget.Virtual || snap == null) return screen.perform(action)
         return when (action) {
             is ScreenAction.TapNode -> {
                 val n = NodeLabels.byId(snap, action.nodeId) ?: return ActionOutcome(false, "找不到 node_id ${action.nodeId}")

@@ -34,3 +34,8 @@ class Navigator(start: Route = Route.Sessions) {
         backStack[backStack.lastIndex] = route
     }
 }
+
+/** 让返回栈跨过配置变化（旋转屏幕、切深色模式）活下来。 */
+class NavViewModel : androidx.lifecycle.ViewModel() {
+    val navigator = Navigator()
+}

@@ -2,6 +2,7 @@
 
 package com.konglong.kbot.ui.bots
 
+import com.konglong.kbot.ui.components.tagline
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -108,7 +109,7 @@ private fun BotCard(bot: BotConfig, sessionCount: Int, onClick: () -> Unit) {
             Text(bot.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))
             Text(
-                bot.persona,
+                bot.tagline,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3,

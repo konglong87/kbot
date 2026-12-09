@@ -11,12 +11,12 @@ import com.konglong.kbot.core.model.Role
 import com.konglong.kbot.core.model.StopReason
 import com.konglong.kbot.core.tool.ToolCall
 import com.konglong.kbot.core.tool.ToolRegistry
+import com.konglong.kbot.core.tool.ToolLabels
 import com.konglong.kbot.core.tool.ToolResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
 
 /**
  * 智能体循环：流式调模型 → 顺序执行工具 → 把结果合成一条 USER 消息喂回去。
@@ -201,17 +201,14 @@ class DefaultAgentRunner(
             "${call.name}\u0003${call.input}\u0003${result.isError}\u0003$body"
         }
 
-    private fun describeCall(call: ContentBlock.ToolUse): String = shorten(describeArgs(call.name, call.input))
-
-    private fun describeArgs(name: String, input: JsonObject): String =
-        if (input.isEmpty()) name else "$name $input"
+    private fun describeCall(call: ContentBlock.ToolUse): String = shorten(ToolLabels.describeCall(call.name, call.input))
 
     private fun describeResult(result: ToolResult): String {
         val text = result.content.filterIsInstance<ContentBlock.Text>().joinToString(" ") { it.text }.trim()
         val hasImage = result.content.any { it is ContentBlock.Image }
         return shorten(
             when {
-                text.isNotEmpty() -> text
+                text.isNotEmpty() -> ToolLabels.briefResult(text)
                 hasImage -> "（返回了截图）"
                 else -> "（没有输出）"
             },

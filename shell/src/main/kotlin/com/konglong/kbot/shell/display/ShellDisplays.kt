@@ -16,7 +16,11 @@ import com.konglong.kbot.core.shell.ShellState
 import com.konglong.kbot.shell.adb.ShellController
 import com.konglong.kbot.shell.host.HostWire
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
+
+private const val RECONNECT_WAIT_MILLIS = 10_000L
 
 private fun DisplayTarget.id(): Int = when (this) {
     DisplayTarget.Main -> 0
@@ -30,7 +34,12 @@ internal class ShellVirtualDisplays(
 ) : VirtualDisplayHost {
     private val created = ConcurrentHashMap.newKeySet<Int>()
 
-    override suspend fun isAvailable(): Boolean = shell.state.value is ShellState.Ready
+    /** 正在重连（比如应用刚被系统拉起）时最多等一会儿，别一上来就判不可用。 */
+    override suspend fun isAvailable(): Boolean = when (shell.state.value) {
+        is ShellState.Ready -> true
+        is ShellState.NotPaired -> false
+        else -> withTimeoutOrNull(RECONNECT_WAIT_MILLIS) { shell.state.first { it is ShellState.Ready } } != null
+    }
 
     override suspend fun create(spec: VirtualDisplaySpec): VirtualDisplayHandle {
         shell.awaitSession()

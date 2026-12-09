@@ -213,7 +213,7 @@ fun ToolGroupCard(group: ChatItem.ToolGroup, live: Boolean) {
                     )
                     if (!expanded) {
                         Text(
-                            listOf(last.name, last.summary).filter { it.isNotBlank() }.joinToString("  "),
+                            last.result?.preview?.takeIf { it.isNotBlank() } ?: last.summary,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -252,9 +252,9 @@ private fun ToolStepRow(step: ToolStep, live: Boolean) {
                 result.isError -> Icon(Icons.Filled.Error, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
                 else -> Icon(Icons.Filled.CheckCircle, null, Modifier.size(16.dp), tint = Color(0xFF2E7D32))
             }
-            Text(step.name, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Text(step.summary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             Text(
-                step.summary,
+                step.result?.preview.orEmpty(),
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

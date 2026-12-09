@@ -5,9 +5,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.remember
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.konglong.kbot.device.ui.DeviceSetupScreen
-import com.konglong.kbot.nav.Navigator
+import com.konglong.kbot.nav.NavViewModel
 import com.konglong.kbot.nav.Route
 import com.konglong.kbot.shell.ui.PairingScreen
 import com.konglong.kbot.ui.bots.BotEditScreen
@@ -24,7 +24,7 @@ class MainActivity : ComponentActivity() {
         val container = (application as KbotApp).container
         setContent {
             KbotTheme {
-                val nav = remember { Navigator() }
+                val nav = viewModel<NavViewModel>().navigator
                 BackHandler(enabled = nav.backStack.size > 1) { nav.pop() }
                 val back = { nav.pop(); Unit }
                 when (val route = nav.current) {

@@ -114,8 +114,6 @@ class ChatViewModel(
             }
             is KbotEvent.ToolStarted ->
                 local.update { it.copy(toolSummaries = it.toolSummaries + (event.toolUseId to event.summary)) }
-            is KbotEvent.ToolFinished ->
-                local.update { it.copy(toolSummaries = it.toolSummaries + (event.toolUseId to event.summary)) }
             else -> Unit
         }
     }

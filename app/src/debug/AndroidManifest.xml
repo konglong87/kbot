@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- 只在 debug 包里：测试时用 adb 往剪贴板写中文，模拟器的 input text 打不了中文。 -->
+        <receiver
+            android:name=".debug.DebugClipboardReceiver"
+            android:exported="true" />
+    </application>
+</manifest>

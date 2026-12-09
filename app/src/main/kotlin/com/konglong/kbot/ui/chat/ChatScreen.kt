@@ -1,5 +1,7 @@
 package com.konglong.kbot.ui.chat
 
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -280,7 +282,10 @@ private fun MessageList(state: ChatUiState, modifier: Modifier) {
 private fun ScrollToBottomOnChange(listState: LazyListState, count: Int, streamingLength: Int, loading: Boolean) {
     var firstDone by remember { mutableStateOf(false) }
     LaunchedEffect(count, streamingLength, loading) {
-        if (count == 0) return@LaunchedEffect
+        // 消息还没从库里读出来时别急着算「首次已滚动」，否则读出来后会停在顶部
+        if (count == 0 || loading) return@LaunchedEffect
+        // 等列表把新条目排好版再判断，否则拿到的是旧的布局信息
+        snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it >= count }
         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
         val nearBottom = lastVisible >= listState.layoutInfo.totalItemsCount - 2
         if (!firstDone || nearBottom) {

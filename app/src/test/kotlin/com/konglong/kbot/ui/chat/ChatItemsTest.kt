@@ -119,9 +119,9 @@ class ChatItemsTest {
     }
 
     @Test
-    fun `摘要优先用事件给的，否则从参数拼`() {
+    fun `摘要优先用事件给的，否则按工具名和参数翻成短句`() {
         val msgs = stored(ChatMessage(Role.ASSISTANT, listOf(toolUse("a", x = 5))))
-        assertEquals("x=5", assertIs<ChatItem.ToolGroup>(buildChatItems(msgs).single()).steps.single().summary)
+        assertEquals("点击", assertIs<ChatItem.ToolGroup>(buildChatItems(msgs).single()).steps.single().summary)
         assertEquals(
             "点击「发送」",
             assertIs<ChatItem.ToolGroup>(buildChatItems(msgs, mapOf("a" to "点击「发送」")).single()).steps.single().summary,

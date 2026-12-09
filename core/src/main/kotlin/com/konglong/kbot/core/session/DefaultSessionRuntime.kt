@@ -109,7 +109,11 @@ class DefaultSessionRuntime(
         try {
             val content = turn.images + listOfNotNull(turn.text.takeIf { it.isNotEmpty() }?.let { ContentBlock.Text(it) })
             if (content.isEmpty()) return false
-            sessions.get(sessionId) ?: return false
+            val session = sessions.get(sessionId) ?: return false
+            // 还没起名的对话，用第一句话当标题。
+            if (session.title.isBlank() || session.title == UNTITLED) {
+                autoTitle(turn.text)?.let { sessions.rename(sessionId, it) }
+            }
 
             val userMessage = ChatMessage(Role.USER, content)
             messages.append(sessionId, userMessage)
@@ -372,5 +376,16 @@ class DefaultSessionRuntime(
         val text = message.text.trim().replace(Regex("\\s+"), " ")
         if (text.isNotEmpty()) return text.take(80)
         return if (message.content.any { it is ContentBlock.Image }) "[图片]" else null
+    }
+
+    private fun autoTitle(text: String): String? {
+        val line = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
+        return if (line.length <= TITLE_MAX) line else line.take(TITLE_MAX) + "…"
+    }
+
+    private companion object {
+        /** 新建 session 时的默认标题，和 session 列表页保持一致。 */
+        const val UNTITLED = "新对话"
+        const val TITLE_MAX = 18
     }
 }

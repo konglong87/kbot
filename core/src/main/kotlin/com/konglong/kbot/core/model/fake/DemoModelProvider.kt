@@ -68,6 +68,8 @@ class DemoModelProvider : ModelProvider {
         if (done >= plan.labels.size) {
             val last = plan.labels.lastOrNull()
             if (plan.switchOn != null && last != null) {
+                // 点完开关界面可能还在变（比如换主题），重新读一次再下结论
+                if (calls.lastOrNull()?.name != "read_screen") return act(step, "我再看一眼确认。", "read_screen")
                 val state = DemoScreen.find(screen, last)?.state
                 val want = if (plan.switchOn) "开" else "关"
                 return if (state == want) say("搞定！「$last」已经${if (plan.switchOn) "打开" else "关掉"}了。")

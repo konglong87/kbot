@@ -2,6 +2,7 @@
 
 package com.konglong.kbot.ui.sessions
 
+import com.konglong.kbot.ui.components.tagline
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -337,7 +338,7 @@ private fun BotPickerSheet(
                             Column {
                                 Text(bot.name, style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    bot.persona.lineSequence().firstOrNull().orEmpty(),
+                                    bot.tagline,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

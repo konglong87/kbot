@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- kbot 图标：一个歪头的小机器人，头顶天线是个对话气泡。108dp 画布，主体落在中间 66dp 安全区内。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:rotation="-8" android:pivotX="54" android:pivotY="58">
+        <!-- 天线杆 -->
+        <path android:fillColor="#FFF4E6" android:pathData="M52.5,30h3v10h-3z" />
+        <!-- 天线上的小气泡 -->
+        <path android:fillColor="#FFF4E6"
+            android:pathData="M46,22a8,6.5 0,1 1,16 0a8,6.5 0,0 1,-10.5 6.2l-4,2.8l1.2,-4.3a6.5,6.5 0,0 1,-2.7 -4.7z" />
+        <!-- 脑袋 -->
+        <path android:fillColor="#FFF4E6"
+            android:pathData="M34,40h40a8,8 0,0 1,8 8v20a8,8 0,0 1,-8 8h-40a8,8 0,0 1,-8 -8v-20a8,8 0,0 1,8 -8z" />
+        <!-- 耳朵 -->
+        <path android:fillColor="#FFF4E6" android:pathData="M21,52h5v12h-5a2,2 0,0 1,-2 -2v-8a2,2 0,0 1,2 -2z" />
+        <path android:fillColor="#FFF4E6" android:pathData="M82,52h5a2,2 0,0 1,2 2v8a2,2 0,0 1,-2 2h-5z" />
+        <!-- 屏幕脸 -->
+        <path android:fillColor="#3B2A26"
+            android:pathData="M38,46h32a5,5 0,0 1,5 5v14a5,5 0,0 1,-5 5h-32a5,5 0,0 1,-5 -5v-14a5,5 0,0 1,5 -5z" />
+        <!-- 左眼眨眼，右眼睁着 -->
+        <path android:strokeColor="#7FE0D0" android:strokeWidth="3" android:strokeLineCap="round"
+            android:pathData="M42,57q4,-4 8,0" />
+        <path android:fillColor="#7FE0D0" android:pathData="M62,57m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+        <!-- 嘴 -->
+        <path android:strokeColor="#7FE0D0" android:strokeWidth="2.5" android:strokeLineCap="round"
+            android:pathData="M50,64q4,3 8,0" />
+    </group>
+</vector>
