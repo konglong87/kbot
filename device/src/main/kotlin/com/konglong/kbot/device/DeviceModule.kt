@@ -11,6 +11,9 @@ import com.konglong.kbot.device.access.AccessibilityActuator
 import com.konglong.kbot.device.access.AccessibilityCapturer
 import com.konglong.kbot.device.access.AccessibilityScreenReader
 import com.konglong.kbot.device.access.NodeStore
+import com.konglong.kbot.device.bubble.BubbleBridge
+import com.konglong.kbot.device.bubble.BubbleHub
+import com.konglong.kbot.device.bubble.BubbleSettings
 import com.konglong.kbot.device.overlay.SessionStatusTracker
 import com.konglong.kbot.device.service.RunningSessionsService
 import kotlinx.coroutines.CoroutineScope
@@ -49,14 +52,25 @@ class DeviceModule(
 
     val sensitivityClassifier: SensitivityClassifier = DefaultSensitivityClassifier()
 
+    /** 常驻悬浮球用的桥，由 AppContainer 在启动时赋值；为 null 时不显示悬浮球。 */
+    var bubbleBridge: BubbleBridge? = null
+        set(value) {
+            field = value
+            BubbleHub.bridge.value = value
+        }
+
+    private val bubbleSettings = BubbleSettings.get(appContext)
+
+    /** 常驻悬浮球的开关（存在 :device 自己的 SharedPreferences 里）。 */
+    val bubbleEnabled: StateFlow<Boolean> = bubbleSettings.enabled
+
+    fun setBubbleEnabled(enabled: Boolean) = bubbleSettings.setEnabled(enabled)
+
     /**
      * 悬浮条上显示的名字（一般是 bot 名）。session 第一次出现时调用一次，查不到返回 null。
      * 由 :app 设置；不设置时悬浮条只显示「任务」。
      */
     @Volatile
-    /** 常驻悬浮球用的桥（W9），由 AppContainer 在启动时赋值；为 null 时不显示悬浮球。 */
-    var bubbleBridge: com.konglong.kbot.device.bubble.BubbleBridge? = null
-
     var sessionLabel: suspend (sessionId: String) -> String? = { null }
 
     private val tracker: SessionStatusTracker = SessionStatusTracker { id ->

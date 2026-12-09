@@ -46,6 +46,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.konglong.kbot.device.DeviceModule
 import com.konglong.kbot.device.R
+import com.konglong.kbot.device.bubble.BubbleToggleCard
 
 /** 引导用户开启无障碍、通知权限的页面。签名不要改。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -130,6 +131,8 @@ fun DeviceSetupScreen(module: DeviceModule, onBack: () -> Unit) {
                 granted = true,
                 why = stringResource(R.string.device_setup_overlay_why),
             ) {}
+
+            BubbleToggleCard(module)
         }
     }
 }
