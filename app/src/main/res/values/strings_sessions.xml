@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sessions_title">kbot</string>
+    <string name="sessions_search">搜索</string>
+    <string name="sessions_search_hint">搜标题或最近的消息</string>
+    <string name="sessions_close_search">关闭搜索</string>
+    <string name="sessions_open_bots">管理 bot</string>
+    <string name="sessions_open_settings">设置</string>
+    <string name="sessions_more">更多操作</string>
+    <string name="sessions_show_archived">显示已归档</string>
+    <string name="sessions_new">新对话</string>
+    <string name="sessions_pick_bot">选一个 bot 开始</string>
+    <string name="sessions_no_bots">还没有 bot，先去创建一个吧。</string>
+    <string name="sessions_go_bots">去管理 bot</string>
+    <string name="sessions_empty_title">还没有对话</string>
+    <string name="sessions_empty_body">点右下角的「新对话」，挑一个 bot 开聊。</string>
+    <string name="sessions_no_match">没有找到相关的对话</string>
+    <string name="sessions_no_messages">还没有消息</string>
+    <string name="sessions_failed_preview">出错：%1$s</string>
+    <string name="sessions_pinned">已置顶</string>
+    <string name="sessions_menu_rename">重命名</string>
+    <string name="sessions_menu_pin">置顶</string>
+    <string name="sessions_menu_unpin">取消置顶</string>
+    <string name="sessions_menu_archive">归档</string>
+    <string name="sessions_menu_unarchive">取消归档</string>
+    <string name="sessions_menu_delete">删除</string>
+    <string name="sessions_rename_title">重命名对话</string>
+    <string name="sessions_rename_label">标题</string>
+    <string name="sessions_delete_title">删除这个对话？</string>
+    <string name="sessions_delete_body">「%1$s」和里面的全部消息都会被删除，无法恢复。</string>
+    <string name="sessions_unknown_bot">已删除的 bot</string>
+</resources>

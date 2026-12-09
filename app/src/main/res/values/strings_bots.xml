@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bots_title">我的 bot</string>
+    <string name="bots_new">新建 bot</string>
+    <string name="bots_empty">还没有 bot，点下面的按钮创建第一个。</string>
+    <string name="bots_session_count">%1$d 个对话</string>
+    <string name="bots_tag_phone">能操作手机</string>
+
+    <string name="bot_edit_title_new">新建 bot</string>
+    <string name="bot_edit_title_edit">编辑角色卡</string>
+    <string name="bot_edit_not_found">这个 bot 已经不存在了。</string>
+    <string name="bot_edit_avatar_pick_image">从相册选图</string>
+    <string name="bot_edit_avatar_use_emoji">改用表情</string>
+    <string name="bot_edit_avatar_custom_emoji">或者输入自己的表情</string>
+    <string name="bot_edit_inspire">随机灵感</string>
+    <string name="bot_edit_inspire_applied">已套用一个灵感</string>
+    <string name="bot_edit_inspire_undo">撤销</string>
+    <string name="bot_edit_name">名字</string>
+    <string name="bot_edit_name_required">给它起个名字</string>
+    <string name="bot_edit_persona">人设</string>
+    <string name="bot_edit_persona_hint">它是谁、擅长什么、做事有什么习惯</string>
+    <string name="bot_edit_tone">语气</string>
+    <string name="bot_edit_tone_hint">比如：干脆利落，不绕弯子</string>
+    <string name="bot_edit_greeting">开场白</string>
+    <string name="bot_edit_greeting_hint">新对话里它先说的第一句话</string>
+    <string name="bot_edit_section_model">模型</string>
+    <string name="bot_edit_model_name">模型名</string>
+    <string name="bot_edit_model_name_hint">留空则用设置里这一家的默认模型</string>
+    <string name="bot_edit_section_tools">工具</string>
+    <string name="bot_edit_delete">删除这个 bot</string>
+    <string name="bot_edit_delete_title">删除「%1$s」？</string>
+    <string name="bot_edit_delete_body">它名下的所有对话和消息会一起被删除，无法恢复。</string>
+    <string name="bot_edit_discard_title">放弃修改？</string>
+    <string name="bot_edit_discard_body">你改过的内容还没保存。</string>
+    <string name="bot_edit_discard_confirm">放弃</string>
+
+    <string name="provider_anthropic">Claude</string>
+    <string name="provider_openai_compatible">OpenAI 兼容</string>
+    <string name="provider_fake">演示（本地假模型）</string>
+
+    <string name="tool_group_phone_title">操作手机</string>
+    <string name="tool_group_phone_summary">读屏幕、点击、输入、滑动、打开 App。打开后它能替你在手机上办事；遇到敏感操作会先问你。</string>
+</resources>

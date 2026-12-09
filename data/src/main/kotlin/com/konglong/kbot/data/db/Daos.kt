@@ -48,6 +48,13 @@ interface SessionDao {
 
     @Query("DELETE FROM sessions WHERE id = :id")
     suspend fun delete(id: String)
+
+    /** 有新消息时刷新摘要和更新时间。 */
+    @Query("UPDATE sessions SET last_preview = :preview, updated_at = :now WHERE id = :id")
+    suspend fun touch(id: String, preview: String, now: Long)
+
+    @Query("UPDATE sessions SET updated_at = :now WHERE id = :id")
+    suspend fun touchTime(id: String, now: Long)
 }
 
 @Dao
