@@ -27,7 +27,14 @@ class AlarmBackedScheduler(
     override suspend fun reschedule(automation: Automation): Long? {
         // 以仓库里最新的为准，免得覆盖掉同时发生的「刚跑完」「被停用」。
         val current = repo.get(automation.id) ?: automation
-        val next = if (current.enabled) TriggerClock.nextRun(current.trigger, clock(), zone()) else null
+        val now = clock()
+        // 间隔任务的下次时间已经排在未来就保留：每次启动都重算的话，频繁重启会让它永远等不到点。
+        val keep = current.enabled && current.trigger is Trigger.Interval && (current.nextRunAtMillis ?: 0L) > now
+        val next = when {
+            !current.enabled -> null
+            keep -> current.nextRunAtMillis
+            else -> TriggerClock.nextRun(current.trigger, now, zone())
+        }
         if (next != null) alarms.set(current.id, next) else alarms.cancel(current.id)
         if (current.nextRunAtMillis != next) repo.upsert(current.copy(nextRunAtMillis = next))
         return next

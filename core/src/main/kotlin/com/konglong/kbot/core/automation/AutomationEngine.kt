@@ -33,14 +33,19 @@ class AutomationEngine(
     private val notificationThrottle = Throttle(notificationGapMillis)
     private val finishedThrottle = Throttle(sessionFinishedGapMillis)
 
-    /** 开机、应用更新、改时间几件事会同时要求恢复排期，串行做，免得同一次错过的任务补跑两遍。 */
-    private val restoreLock = Mutex()
+    /** 闹钟触发和恢复排期都会动「该跑了」的时间类任务，串行做，免得同一次被跑两遍。 */
+    private val timeLock = Mutex()
 
-    /** 系统闹钟响了。过期的闹钟（任务已被删除、停用）直接忽略。 */
-    suspend fun onAlarm(automationId: String) {
-        val a = automations.get(automationId)?.takeIf { it.enabled } ?: return
+    /**
+     * 系统闹钟响了。过期的闹钟（任务已被删除、停用）直接忽略；
+     * 闹钟把进程叫起来的同时启动恢复也会补跑同一次，所以进来之后要确认这一次还没被处理过（下次时间已经往后排了就是处理过了）。
+     */
+    suspend fun onAlarm(automationId: String) = timeLock.withLock {
+        val a = automations.get(automationId)?.takeIf { it.enabled } ?: return@withLock
         val now = clock()
-        fire(a, FireCause.Time(a.nextRunAtMillis ?: now))
+        val due = a.nextRunAtMillis
+        if (due != null && due > now + DUE_SLACK_MILLIS) return@withLock
+        fire(a, FireCause.Time(due ?: now))
     }
 
     /**
@@ -89,7 +94,7 @@ class AutomationEngine(
     /**
      * 手机重启、应用更新或每次启动之后恢复排期：错过不久的补跑一次，其余按现在重新排。
      */
-    suspend fun restore() = restoreLock.withLock {
+    suspend fun restore() = timeLock.withLock {
         val now = clock()
         for (a in automations.listEnabled()) {
             if (!TriggerClock.isTimeBased(a.trigger)) continue
@@ -134,5 +139,10 @@ class AutomationEngine(
         } catch (_: Exception) {
             return false
         }
+    }
+
+    private companion object {
+        /** 闹钟不会早响，留一点余量只是防时钟抖动。 */
+        const val DUE_SLACK_MILLIS = 2_000L
     }
 }

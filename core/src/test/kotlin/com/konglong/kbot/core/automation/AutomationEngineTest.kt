@@ -87,6 +87,7 @@ class AutomationEngineTest {
         assertEquals(s.id, runtime.sent.single().first)
 
         runtime.busy += s.id
+        repo.upsert(repo.get("a1")!!.copy(nextRunAtMillis = now))
         engine.onAlarm("a1")
         assertEquals(2, runtime.sent.size)
         assertTrue(runtime.sent.last().first != s.id)
@@ -229,5 +230,32 @@ class AutomationEngineTest {
         repo.upsert(auto(trigger = Trigger.Daily(8, 0), next = now + 1000))
         assertTrue(engine.runNow("a1"))
         assertEquals(now + 1000, repo.get("a1")!!.nextRunAtMillis)
+    }
+
+    @Test
+    fun `启动恢复和闹钟同时补同一次，只跑一遍`() = runTest {
+        repo.upsert(auto(trigger = Trigger.Daily(8, 0), next = now))
+        engine.restore()
+        engine.onAlarm("a1")
+        assertEquals(1, runtime.sent.size)
+    }
+
+    @Test
+    fun `闹钟早于排期很多时不跑（下次时间还远）`() = runTest {
+        repo.upsert(auto(trigger = Trigger.Daily(21, 0), next = now + 3_600_000))
+        engine.onAlarm("a1")
+        assertTrue(runtime.sent.isEmpty())
+    }
+
+    @Test
+    fun `间隔任务反复恢复排期，下次时间不会被一直往后推`() = runTest {
+        val first = now + 20 * 60_000L
+        repo.upsert(auto(trigger = Trigger.Interval(30), next = first))
+        now += 5 * 60_000L
+        engine.restore()
+        now += 5 * 60_000L
+        engine.restore()
+        assertEquals(first, repo.get("a1")!!.nextRunAtMillis)
+        assertEquals(first, alarms.armed["a1"])
     }
 }
