@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_err_unavailable">这台手机上没有可用的语音识别服务</string>
+    <string name="voice_err_permission">没有麦克风权限</string>
+    <string name="voice_err_network">语音识别需要联网，但网络不通</string>
+    <string name="voice_err_language">系统里没有中文语音识别，请在系统设置里下载离线语音包</string>
+    <string name="voice_err_busy">语音识别正忙，请稍后再试</string>
+    <string name="voice_err_audio">麦克风没有收到声音，请检查是否被别的应用占用</string>
+    <string name="voice_err_other">语音识别出错了，请再试一次</string>
+
+    <string name="voice_title">语音对话</string>
+    <string name="voice_enter">语音对话</string>
+    <string name="voice_mic">语音输入</string>
+    <string name="voice_mic_stop">停止听写</string>
+    <string name="voice_back">返回</string>
+    <string name="voice_session_missing">这个会话不存在或已被删除</string>
+
+    <string name="voice_phase_listening">我在听…</string>
+    <string name="voice_phase_thinking">正在想…</string>
+    <string name="voice_phase_speaking">正在说</string>
+    <string name="voice_phase_working">在操作手机</string>
+    <string name="voice_phase_working_step">在操作手机 · 第 %1$d 步</string>
+    <string name="voice_phase_working_step_max">在操作手机 · 第 %1$d / %2$d 步</string>
+    <string name="voice_phase_confirming">等你确认</string>
+    <string name="voice_phase_paused">已暂停</string>
+    <string name="voice_phase_ready">准备听…</string>
+
+    <string name="voice_hint_listening">直接说话，点一下暂停</string>
+    <string name="voice_hint_speaking">点一下打断</string>
+    <string name="voice_hint_busy">点一下停止</string>
+    <string name="voice_hint_paused">点一下继续</string>
+    <string name="voice_hint_confirming">说「同意」或「拒绝」，也可以点下面的按钮</string>
+    <string name="voice_stop">停止</string>
+    <string name="voice_approve">同意</string>
+    <string name="voice_deny">拒绝</string>
+    <string name="voice_confirm_lost">正在等你确认，但这个页面没有拿到请求详情。可以停止本次运行，再让它重新来。</string>
+
+    <string name="voice_you_said">你说：%1$s</string>
+    <string name="voice_notice_not_heard">没听清，再说一次</string>
+    <string name="voice_notice_busy">还在运行中，等它做完再说</string>
+    <string name="voice_notice_send_failed">发送失败，请稍后再试</string>
+
+    <string name="voice_unavailable_title">这台手机不能语音识别</string>
+    <string name="voice_unavailable_body">系统里没有语音识别服务（常见于没装谷歌服务的手机）。可以回到聊天页用键盘输入，bot 的回复依然可以在这里念给你听。</string>
+    <string name="voice_permission_title">需要麦克风权限</string>
+    <string name="voice_permission_body">语音对话要用麦克风听你说话。声音只交给系统的语音识别，kbot 不会录音保存。</string>
+    <string name="voice_permission_grant">授权麦克风</string>
+    <string name="voice_permission_settings">去系统设置里打开</string>
+
+    <string name="voice_say_confirm">要执行的操作是：%1$s。同意还是拒绝？</string>
+    <string name="voice_say_failed">出错了：%1$s</string>
+    <string name="voice_say_failed_unknown">出错了，没能完成。</string>
+</resources>

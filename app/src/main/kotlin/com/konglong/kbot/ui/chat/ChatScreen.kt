@@ -5,6 +5,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,8 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,6 +78,10 @@ import com.konglong.kbot.core.session.DisplayMode
 import com.konglong.kbot.core.session.Session
 import com.konglong.kbot.core.session.SessionState
 import com.konglong.kbot.nav.Navigator
+import com.konglong.kbot.nav.Route
+import com.konglong.kbot.ui.voice.hasMicPermission
+import com.konglong.kbot.voice.ListenState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,10 +109,43 @@ fun ChatScreen(container: AppContainer, nav: Navigator, sessionId: String) {
         }
     }
 
+    // 麦克风：按一下说一句，识别出的文字追加进输入框，由用户看过再发送
+    val voice = container.voice
+    val context = LocalContext.current
+    var micJob by remember { mutableStateOf<Job?>(null) }
+    val listenState by voice.listenState.collectAsStateWithLifecycle()
+    var micListening by remember { mutableStateOf(false) }
+    fun startListening() {
+        if (!voice.recognitionAvailable()) { vm.showNotice(ChatNotice.VOICE_UNAVAILABLE); return }
+        micJob = scope.launch {
+            micListening = true
+            try {
+                val heard = voice.listenOnce()
+                if (heard.isNullOrBlank()) vm.showNotice(ChatNotice.VOICE_FAILED)
+                else vm.onInputChange(if (vm.input.isBlank()) heard else vm.input.trimEnd() + " " + heard)
+            } finally {
+                micListening = false
+            }
+        }
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startListening() else vm.showNotice(ChatNotice.VOICE_DENIED)
+    }
+
     ChatContent(
         state = state,
         input = vm.input,
         actions = ChatActions(
+            micListening = micListening,
+            micPartial = (listenState as? ListenState.Partial)?.text.orEmpty(),
+            onMic = {
+                when {
+                    micListening -> micJob?.cancel()
+                    hasMicPermission(context) -> startListening()
+                    else -> micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+            onOpenVoice = { nav.push(Route.Voice(sessionId)) },
             onBack = { nav.pop() },
             onInputChange = vm::onInputChange,
             onSend = vm::send,
@@ -133,6 +173,10 @@ class ChatActions(
     val onPickImages: () -> Unit = {},
     val onRemoveImage: (Int) -> Unit = {},
     val onDismissNotice: () -> Unit = {},
+    val micListening: Boolean = false,
+    val micPartial: String = "",
+    val onMic: () -> Unit = {},
+    val onOpenVoice: () -> Unit = {},
 )
 
 /** 无状态的聊天页内容，方便预览和测试。 */
@@ -147,6 +191,9 @@ fun ChatContent(state: ChatUiState, input: String, actions: ChatActions) {
                 ChatNotice.SEND_FAILED -> R.string.chat_notice_send_failed
                 ChatNotice.IMAGE_FAILED -> R.string.chat_notice_image_failed
                 ChatNotice.IMAGE_LIMIT -> R.string.chat_notice_image_limit
+                ChatNotice.VOICE_UNAVAILABLE -> R.string.voice_err_unavailable
+                ChatNotice.VOICE_DENIED -> R.string.voice_err_permission
+                ChatNotice.VOICE_FAILED -> R.string.voice_notice_not_heard
             },
         )
     }
@@ -169,6 +216,9 @@ fun ChatContent(state: ChatUiState, input: String, actions: ChatActions) {
                         IconButton(onClick = actions.onStop) {
                             Icon(Icons.Filled.Stop, stringResource(R.string.chat_stop), tint = MaterialTheme.colorScheme.error)
                         }
+                    }
+                    IconButton(onClick = actions.onOpenVoice, enabled = state.session != null) {
+                        Icon(Icons.Filled.RecordVoiceOver, stringResource(R.string.voice_enter))
                     }
                     DisplayModeMenu(state.session, enabled = !state.isActive, onSelect = actions.onSetMode)
                 },
@@ -354,10 +404,29 @@ private fun InputBar(state: ChatUiState, input: String, actions: ChatActions) {
                 value = input,
                 onValueChange = actions.onInputChange,
                 modifier = Modifier.weight(1f),
-                placeholder = { Text(stringResource(if (state.isActive) R.string.chat_input_hint_running else R.string.chat_input_hint)) },
+                placeholder = {
+                    Text(
+                        when {
+                            actions.micListening -> actions.micPartial.ifEmpty { stringResource(R.string.voice_phase_listening) }
+                            state.isActive -> stringResource(R.string.chat_input_hint_running)
+                            else -> stringResource(R.string.chat_input_hint)
+                        },
+                    )
+                },
                 maxLines = 5,
                 shape = RoundedCornerShape(22.dp),
             )
+            IconButton(
+                onClick = actions.onMic,
+                colors = IconButtonDefaults.iconButtonColors(
+                    contentColor = if (actions.micListening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+            ) {
+                Icon(
+                    if (actions.micListening) Icons.Filled.Stop else Icons.Filled.Mic,
+                    stringResource(if (actions.micListening) R.string.voice_mic_stop else R.string.voice_mic),
+                )
+            }
             val canSend = !state.isActive && (input.isNotBlank() || state.draftImages.isNotEmpty())
             IconButton(
                 onClick = actions.onSend,

@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 语音模式要的权限和识别服务可见性；正式包的 AndroidManifest.xml 由技术负责人补，见 w10-voice-handover.md。 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
     <application>
         <!-- 只在 debug 包里：测试时用 adb 往剪贴板写中文，模拟器的 input text 打不了中文。 -->
         <receiver
