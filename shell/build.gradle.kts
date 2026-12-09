@@ -23,6 +23,10 @@ android {
 dependencies {
     api(project(":core"))
     implementation(libs.kotlinx.coroutines.android)
+    // 配对要用 TLS 导出密钥材料，系统自带的 Conscrypt 不对外开放，这里自带一份
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.core:core-ktx:1.15.0")
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
