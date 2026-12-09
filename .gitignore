@@ -13,3 +13,4 @@ build/
 *.jks
 secrets.properties
 .claude/
+.kotlin/
