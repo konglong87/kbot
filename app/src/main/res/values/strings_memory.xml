@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="memory_title">记忆</string>
+    <string name="memory_title_with_bot">%1$s 的记忆</string>
+    <string name="memory_add">新增</string>
+    <string name="memory_search_hint">搜索记住的事</string>
+    <string name="memory_search_clear">清除搜索</string>
+    <string name="memory_empty_title">还没有记住什么</string>
+    <string name="memory_empty_body">和它多聊聊你的喜好和习惯，它会自己记下来；你也可以点右下角的「新增」，亲手告诉它。</string>
+    <string name="memory_no_match">没有找到相关的记忆</string>
+    <string name="memory_tool_off">这个 bot 还没打开「记忆」功能：它不会记新的事，也不会用到下面这些。可以在它的角色卡里打开。</string>
+    <string name="memory_pinned_label">置顶</string>
+    <string name="memory_updated_at">更新于 %1$s</string>
+    <string name="memory_more">更多操作</string>
+    <string name="memory_pin">置顶</string>
+    <string name="memory_unpin">取消置顶</string>
+    <string name="memory_edit">编辑</string>
+    <string name="memory_delete">删除</string>
+    <string name="memory_add_title">新增一条记忆</string>
+    <string name="memory_edit_title">编辑记忆</string>
+    <string name="memory_content_label">它要记住的事</string>
+    <string name="memory_content_hint">比如：我不吃香菜</string>
+    <string name="memory_tags_label">标签（可不填，用逗号隔开）</string>
+    <string name="memory_delete_title">删除这条记忆？</string>
+    <string name="memory_delete_body">「%1$s」会被忘掉，无法恢复。</string>
+</resources>

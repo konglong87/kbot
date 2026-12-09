@@ -26,7 +26,7 @@ object DefaultBots {
             tone = "利落、靠谱，像一个办事很稳的同事，话少但句句有用",
             greeting = "我是小满。想让我在手机上办点什么？比如「打开设置把亮度调低」。",
             model = ModelRef(ProviderKind.ANTHROPIC),
-            enabledToolGroups = setOf(ToolGroups.PHONE),
+            enabledToolGroups = setOf(ToolGroups.PHONE, ToolGroups.MEMORY),
             createdAtMillis = nowMillis,
             updatedAtMillis = nowMillis,
         ),
