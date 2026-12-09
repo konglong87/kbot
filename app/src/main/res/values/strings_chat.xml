@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_back">返回</string>
+    <string name="chat_unknown_bot">未命名的 bot</string>
+    <string name="chat_session_missing">这个会话不存在或已被删除</string>
+
+    <string name="chat_state_idle">空闲</string>
+    <string name="chat_state_running">运行中</string>
+    <string name="chat_state_awaiting">等你确认</string>
+    <string name="chat_state_completed">已完成</string>
+    <string name="chat_state_failed">失败</string>
+
+    <string name="chat_stop">停止</string>
+    <string name="chat_display_menu">运行的屏幕</string>
+    <string name="chat_display_main">主屏（你眼前的屏幕）</string>
+    <string name="chat_display_virtual">后台虚拟屏</string>
+    <string name="chat_display_locked">运行中不能切换</string>
+
+    <string name="chat_input_hint">说点什么…</string>
+    <string name="chat_input_hint_running">运行中，可以先写好下一句</string>
+    <string name="chat_send">发送</string>
+    <string name="chat_add_image">添加图片</string>
+    <string name="chat_remove_image">移除图片</string>
+    <string name="chat_image_alt">图片</string>
+    <string name="chat_thinking">正在想…</string>
+
+    <string name="chat_tool_group_title">执行了 %1$d 步</string>
+    <string name="chat_tool_group_running">正在执行 %1$d 步</string>
+    <string name="chat_tool_group_failed_suffix">，有失败</string>
+    <string name="chat_tool_interrupted">未完成</string>
+    <string name="chat_tool_params">参数</string>
+    <string name="chat_tool_result">结果</string>
+    <string name="chat_tool_no_result">没有返回内容</string>
+    <string name="chat_tool_truncated">…（内容太长，已截断）</string>
+    <string name="chat_expand">展开</string>
+    <string name="chat_collapse">收起</string>
+
+    <string name="chat_confirm_title_payment">付款确认</string>
+    <string name="chat_confirm_title_send_message">发送消息确认</string>
+    <string name="chat_confirm_title_delete">删除确认</string>
+    <string name="chat_confirm_title_permission">授权确认</string>
+    <string name="chat_confirm_title_account">账号操作确认</string>
+    <string name="chat_confirm_title_other">操作确认</string>
+    <string name="chat_confirm_approve">同意</string>
+    <string name="chat_confirm_deny">拒绝</string>
+    <string name="chat_confirm_lost">正在等你确认，但这个页面没有拿到请求详情。可以停止本次运行，再让它重新来。</string>
+
+    <string name="chat_failed_default">运行失败了</string>
+    <string name="chat_stopped_default">已停下</string>
+    <string name="chat_continue">继续</string>
+
+    <string name="chat_notice_already_running">还在运行中，请先停止，或等它做完</string>
+    <string name="chat_notice_send_failed">发送失败，请稍后再试</string>
+    <string name="chat_notice_image_failed">有图片读取失败了</string>
+    <string name="chat_notice_image_limit">最多一次发 4 张图片</string>
+</resources>
