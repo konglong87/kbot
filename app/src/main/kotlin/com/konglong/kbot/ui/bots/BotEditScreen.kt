@@ -2,6 +2,8 @@
 
 package com.konglong.kbot.ui.bots
 
+import com.konglong.kbot.nav.Route
+import com.konglong.kbot.ui.skills.SkillPickerSection
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -234,6 +236,20 @@ fun BotEditScreen(container: AppContainer, nav: Navigator, botId: String?) {
                         Spacer(Modifier.width(12.dp))
                         Switch(checked = enabled, onCheckedChange = { editor.update { it.copy(toolGroups = it.toolGroups.toggle(info.id)) } })
                     }
+                }
+
+                SectionTitle(stringResource(R.string.bot_edit_section_skills))
+                SkillPickerSection(
+                    container = container,
+                    selected = draft.skillIds,
+                    onChange = { ids -> editor.update { it.copy(skillIds = ids) } },
+                )
+
+                if (!editor.isNew && botId != null) {
+                    TextButton(
+                        onClick = { nav.push(Route.BotMemory(botId)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.bot_edit_memory_entry)) }
                 }
 
                 if (!editor.isNew) {

@@ -20,6 +20,8 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
+    // 迁移测试要读导出的表结构
+    sourceSets["test"].assets.srcDirs(files("$projectDir/schemas"))
 }
 
 ksp {
@@ -37,4 +39,5 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
+    testImplementation(libs.room.testing)
 }

@@ -35,6 +35,8 @@ data class BotConfig(
     val greeting: String = "",
     val model: ModelRef = ModelRef(),
     val enabledToolGroups: Set<String> = emptySet(),
+    /** 挂在这个 bot 上的技能 id。 */
+    val skillIds: Set<String> = emptySet(),
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
 )

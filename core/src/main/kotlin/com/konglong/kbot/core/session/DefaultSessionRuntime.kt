@@ -66,6 +66,8 @@ class DefaultSessionRuntime(
     private val screens: ScreenControllerFactory,
     private val virtualDisplays: VirtualDisplayHost?,
     private val limits: AgentLimits = AgentLimits(),
+    /** 往系统提示词里追加上下文（记忆、技能等），按顺序拼接。 */
+    private val contributors: List<PromptContributor> = emptyList(),
     private val clock: () -> Long = System::currentTimeMillis,
 ) : SessionRuntime {
 
@@ -186,12 +188,22 @@ class DefaultSessionRuntime(
         val provider = providers.create(config)
         val toolSet = tools.forGroups(bot.enabledToolGroups)
         val history = repairDanglingToolUses(messages.list(sessionId))
-        val prompt = SystemPrompts.build(
+        val basePrompt = SystemPrompts.build(
             bot = bot,
             displayMode = session.displayMode,
             canOperatePhone = toolSet.all.any { it.spec.group == ToolGroups.PHONE },
             nowMillis = clock(),
         )
+        val extras = contributors.mapNotNull { c ->
+            try {
+                c.contribute(bot, session, history)?.trim()?.takeIf { it.isNotEmpty() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        }
+        val prompt = if (extras.isEmpty()) basePrompt else basePrompt.trimEnd() + "\n\n" + extras.joinToString("\n\n")
         val input = AgentRunInput(
             sessionId = sessionId,
             bot = bot,

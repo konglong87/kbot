@@ -52,6 +52,7 @@ internal fun BotConfig.toEntity() = BotEntity(
     provider = model.provider.name,
     model = model.model,
     toolGroups = encodeToolGroups(enabledToolGroups),
+    skillIds = encodeToolGroups(skillIds),
     createdAt = createdAtMillis,
     updatedAt = updatedAtMillis,
 )
@@ -65,6 +66,7 @@ internal fun BotEntity.toDomain() = BotConfig(
     greeting = greeting,
     model = ModelRef(enumOr(provider, ProviderKind.ANTHROPIC), model),
     enabledToolGroups = decodeToolGroups(toolGroups),
+    skillIds = decodeToolGroups(skillIds),
     createdAtMillis = createdAt,
     updatedAtMillis = updatedAt,
 )

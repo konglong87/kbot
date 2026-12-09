@@ -19,6 +19,7 @@ data class BotDraft(
     /** 空白表示用设置页里该家的默认模型。 */
     val modelName: String = "",
     val toolGroups: Set<String> = emptySet(),
+    val skillIds: Set<String> = emptySet(),
 ) {
     val canSave: Boolean get() = name.isNotBlank()
 
@@ -31,6 +32,7 @@ data class BotDraft(
         greeting = greeting.trim(),
         model = ModelRef(provider, modelName.trim().ifEmpty { null }),
         enabledToolGroups = toolGroups,
+        skillIds = skillIds,
         createdAtMillis = createdAtMillis,
         updatedAtMillis = nowMillis,
     )
@@ -45,6 +47,7 @@ fun BotConfig.toDraft() = BotDraft(
     provider = model.provider,
     modelName = model.model.orEmpty(),
     toolGroups = enabledToolGroups,
+    skillIds = skillIds,
 )
 
 object AvatarPresets {
@@ -64,6 +67,9 @@ data class ToolGroupInfo(val id: String, @StringRes val title: Int, @StringRes v
 
 val KnownToolGroups = listOf(
     ToolGroupInfo(ToolGroups.PHONE, R.string.tool_group_phone_title, R.string.tool_group_phone_summary),
+    ToolGroupInfo(ToolGroups.MEMORY, R.string.tool_group_memory_title, R.string.tool_group_memory_summary),
+    ToolGroupInfo(ToolGroups.SKILLS, R.string.tool_group_skills_title, R.string.tool_group_skills_summary),
+    ToolGroupInfo(ToolGroups.SCHEDULE, R.string.tool_group_schedule_title, R.string.tool_group_schedule_summary),
 )
 
 @StringRes

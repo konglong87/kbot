@@ -54,6 +54,9 @@ class DeviceModule(
      * 由 :app 设置；不设置时悬浮条只显示「任务」。
      */
     @Volatile
+    /** 常驻悬浮球用的桥（W9），由 AppContainer 在启动时赋值；为 null 时不显示悬浮球。 */
+    var bubbleBridge: com.konglong.kbot.device.bubble.BubbleBridge? = null
+
     var sessionLabel: suspend (sessionId: String) -> String? = { null }
 
     private val tracker: SessionStatusTracker = SessionStatusTracker { id ->

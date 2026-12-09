@@ -30,6 +30,7 @@ RUNNING / AWAITING_CONFIRMATION ──Stop──▶ IDLE
 | `:data` | Android 库 | Room 数据库，实现 `BotRepository` / `SessionRepository` / `MessageRepository` | `:core` |
 | `:device` | Android 库 | 无障碍服务（读屏、手势、截屏）、主屏动作执行、敏感操作识别、悬浮进度条和一键停止、前台服务、权限引导页 | `:core` |
 | `:shell` | Android 库 | 无线调试配对与连接（按 AOSP 公开协议自己实现）、shell 命令、注入输入、后台虚拟屏、配对引导页 | `:core` |
+| `:automation` | Android 库 | 自动任务：按时间（系统闹钟）、通知（通知监听）、任务进度触发 bot 主动干活，跑完通知用户 | `:core` |
 | `:app` | Android 应用 | 手写依赖注入容器、导航、所有业务页面（bot、session、聊天、设置）、Keystore 加密存储 | 以上全部 |
 
 为什么这样分：
@@ -55,6 +56,10 @@ RUNNING / AWAITING_CONFIRMATION ──Stop──▶ IDLE
 | `repo/Repositories.kt` | 三个仓库接口 |
 | `settings/Settings.kt` | `SecretStore`、`ModelSettings` |
 | `shell/Shell.kt` | `ShellAccess`、`ShellState` |
+| `memory/Memory.kt` | 长期记忆 `MemoryItem`、`MemoryRepository`（第二波） |
+| `skill/Skill.kt` | 技能 `Skill`、`SkillRepository`；bot 用 `BotConfig.skillIds` 挂技能（第二波） |
+| `automation/Automation.kt` | 自动任务 `Automation`、触发条件 `Trigger`、`AutomationRepository`、`AutomationScheduler`（第二波） |
+| `session/PromptContributor.kt` | 往系统提示词里追加上下文（记忆、技能），运行时按顺序拼接（第二波） |
 
 各模块对外的入口类（构造函数签名固定，`:app` 的 `AppContainer` 直接用）：`DataModule`、`DeviceModule`、`ShellModule`、`DefaultSessionRuntime`、`DefaultAgentRunner`、`DefaultModelProviderFactory`、`PhoneTools`、`KeystoreSecretStore`、`PrefsModelSettings`。
 
@@ -107,6 +112,9 @@ ChatScreen ──send(sessionId, UserTurn)──▶ SessionRuntime
 | 组名 | 内容 |
 |---|---|
 | `phone` | 读屏、点击、长按、输入、滑动、滚动、返回、回桌面、打开 App、截屏 |
+| `memory` | 记住、回想、忘掉关于用户的事 |
+| `skills` | 读取挂在 bot 上的技能全文 |
+| `schedule` | 帮用户定提醒、定时任务，查看和取消 |
 
 ## 5. 线程模型
 
@@ -126,7 +134,9 @@ Room 数据库 `kbot.db`（`:data`），表结构见 `data/.../db/Entities.kt`�
 - `sessions`：外键到 `bots`（级联删除），索引 `bot_id`、`(pinned, updated_at)`。
 - `messages`：外键到 `sessions`（级联删除），`(session_id, seq)` 唯一，内容是 `List<ContentBlock>` 的 JSON。
 
-改表必须升 `version` 并写 Migration。
+- `memories`、`skills`、`automations`：第二波加入（v2），迁移见 `data/.../db/Migrations.kt`，有 Robolectric 迁移测试。
+
+改表必须升 `version` 并写 Migration，迁移语句从导出的结构 JSON 里取。
 
 密钥：API Key 只存在 `SecretStore`（Android Keystore 加密），不进数据库、不进日志、不进仓库。无线调试配对得到的密钥对同样放在应用私有目录，由 Keystore 保护。
 
@@ -153,3 +163,15 @@ Room 数据库 `kbot.db`（`:data`），表结构见 `data/.../db/Entities.kt`�
 
 - JDK 17，Gradle 8.11.1，AGP 8.7.3，Kotlin 2.1.20，compileSdk 36，minSdk 30，targetSdk 35。
 - 合并前必须通过 `scripts/check.sh`（全部单元测试 + `assembleDebug`）。
+
+## 10. 第二波目录所有权
+
+| 负责人 | 内容 | 目录 |
+|---|---|---|
+| W6 记忆 | 记忆仓库、记忆工具、记忆注入提示词、记忆管理页 | `data/.../repo/RoomMemoryRepository.kt`、`core/.../memory/`（除 `Memory.kt`）、`app/.../ui/memory/` |
+| W7 技能 | 技能仓库、内置技能、技能工具、技能注入提示词、技能列表/编辑页、角色卡里的技能勾选 | `data/.../repo/RoomSkillRepository.kt`、`core/.../skill/`（除 `Skill.kt`）、`app/.../ui/skills/` |
+| W8 自动任务 | 自动任务仓库、定时工具、排期与触发、主动通知 | `data/.../repo/RoomAutomationRepository.kt`、`core/.../automation/`（除 `Automation.kt`）、`automation/`、`app/.../ui/automations/` |
+| W9 看板与悬浮球 | 多 session 任务看管面板、常驻悬浮球 | `app/.../ui/dashboard/`、`app/.../bubble/`、`device/.../bubble/`（除 `BubbleBridge.kt`） |
+| W10 语音 | 语音识别和朗读、全屏语音对话、聊天页的麦克风按钮 | `app/.../voice/`、`app/.../ui/voice/`，以及 `app/.../ui/chat/` 里加麦克风入口所需的最小改动 |
+
+技术负责人在第二波开工前已经定好：上表接口文件、数据库 v2 和迁移、新路由（`Route.Dashboard / BotMemory / Skills / SkillEdit / Automations / AutomationEdit / Voice`）、各页面入口（首页看板按钮、设置页技能和自动任务入口、角色卡里的记忆入口和技能一栏、新的工具组开关）、`AppContainer` 接线。

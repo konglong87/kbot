@@ -76,6 +76,7 @@ internal class DefaultBotsCallback(private val clock: () -> Long = System::curre
                 put("provider", e.provider)
                 put("model", e.model)
                 put("tool_groups", e.toolGroups)
+                put("skill_ids", e.skillIds)
                 put("created_at", e.createdAt)
                 put("updated_at", e.updatedAt)
             }

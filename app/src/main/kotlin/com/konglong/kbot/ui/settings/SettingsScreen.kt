@@ -1,5 +1,7 @@
 package com.konglong.kbot.ui.settings
 
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.AutoAwesome
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -101,6 +103,8 @@ fun SettingsScreen(container: AppContainer, nav: Navigator) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 EntryRow(Icons.Filled.Phonelink, R.string.settings_pairing_title, R.string.settings_pairing_desc) { nav.push(Route.Pairing) }
                 EntryRow(Icons.Filled.Security, R.string.settings_device_title, R.string.settings_device_desc) { nav.push(Route.DeviceSetup) }
+                EntryRow(Icons.Filled.AutoAwesome, R.string.settings_skills_title, R.string.settings_skills_desc) { nav.push(Route.Skills) }
+                EntryRow(Icons.Filled.Alarm, R.string.settings_automations_title, R.string.settings_automations_desc) { nav.push(Route.Automations) }
             }
 
             SectionTitle(R.string.settings_section_about)

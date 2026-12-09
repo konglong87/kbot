@@ -1,5 +1,13 @@
 package com.konglong.kbot
 
+import com.konglong.kbot.voice.VoiceModule
+import com.konglong.kbot.core.skill.SkillTools
+import com.konglong.kbot.core.skill.SkillPromptContributor
+import com.konglong.kbot.core.memory.MemoryTools
+import com.konglong.kbot.core.memory.MemoryPromptContributor
+import com.konglong.kbot.core.automation.ScheduleTools
+import com.konglong.kbot.bubble.AppBubbleBridge
+import com.konglong.kbot.automation.AutomationModule
 import android.content.Context
 import com.konglong.kbot.core.agent.DefaultAgentRunner
 import com.konglong.kbot.core.event.EventBus
@@ -28,7 +36,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /** 手写依赖注入：整个应用只有这一个容器，在 [KbotApp] 里创建。 */
-class AppContainer(context: Context) {
+class AppContainer(private val context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val events: EventBus = FlowEventBus()
     val arbiter = FifoDisplayArbiter()
@@ -40,7 +48,23 @@ class AppContainer(context: Context) {
     val shell = ShellModule(context, appScope)
     val device = DeviceModule(context, appScope, events, stopSession = { sessionRuntime.stop(it) })
 
-    val tools = ToolRegistry(PhoneTools.create(device.sensitivityClassifier))
+    val automation = AutomationModule(
+        context = context,
+        scope = appScope,
+        automations = data.automations,
+        bots = data.bots,
+        sessions = data.sessions,
+        events = events,
+        runtime = { sessionRuntime },
+    )
+    val voice = VoiceModule(context)
+
+    val tools = ToolRegistry(
+        PhoneTools.create(device.sensitivityClassifier) +
+            MemoryTools.create(data.memories) +
+            SkillTools.create(data.skills, data.bots) +
+            ScheduleTools.create(data.automations, automation.scheduler),
+    )
 
     val screens = ScreenControllerFactory { target ->
         when (target) {
@@ -63,13 +87,16 @@ class AppContainer(context: Context) {
             arbiter = arbiter,
             screens = screens,
             virtualDisplays = shell.virtualDisplays,
+            contributors = listOf(MemoryPromptContributor(data.memories), SkillPromptContributor(data.skills)),
         )
     }
 
     fun start() {
         device.sessionLabel = { id -> data.sessions.get(id)?.let { s -> data.bots.get(s.botId)?.name } }
         appScope.launch { arbiter.occupancy.collect { events.emit(KbotEvent.DisplayOccupancyChanged(it)) } }
+        device.bubbleBridge = AppBubbleBridge(context, data.bots, data.sessions, events, runtime = { sessionRuntime })
         device.start()
         shell.start()
+        automation.start()
     }
 }

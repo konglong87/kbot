@@ -21,6 +21,15 @@ data class ToolSpec(
 object ToolGroups {
     /** 读屏、点击、输入、滑动、返回、打开 App、截屏。 */
     const val PHONE = "phone"
+
+    /** 记住、回想、忘掉关于用户的事。 */
+    const val MEMORY = "memory"
+
+    /** 读取挂在 bot 上的技能。 */
+    const val SKILLS = "skills"
+
+    /** 帮用户定提醒、定时任务。 */
+    const val SCHEDULE = "schedule"
 }
 
 data class ToolCall(val id: String, val name: String, val input: JsonObject)

@@ -82,3 +82,63 @@ interface MessageDao {
         return next.copy(id = id)
     }
 }
+
+@Dao
+interface MemoryDao {
+    @Query("SELECT * FROM memories WHERE bot_id = :botId ORDER BY pinned DESC, updated_at DESC")
+    fun observe(botId: String): Flow<List<MemoryEntity>>
+
+    @Query("SELECT * FROM memories WHERE bot_id = :botId ORDER BY pinned DESC, updated_at DESC")
+    suspend fun list(botId: String): List<MemoryEntity>
+
+    @Query("SELECT * FROM memories WHERE id = :id")
+    suspend fun get(id: String): MemoryEntity?
+
+    @Upsert
+    suspend fun upsert(memory: MemoryEntity)
+
+    @Query("DELETE FROM memories WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("UPDATE memories SET last_used_at = :at WHERE id IN (:ids)")
+    suspend fun markUsed(ids: List<String>, at: Long)
+}
+
+@Dao
+interface SkillDao {
+    @Query("SELECT * FROM skills ORDER BY builtin DESC, name")
+    fun observeAll(): Flow<List<SkillEntity>>
+
+    @Query("SELECT * FROM skills WHERE id = :id")
+    suspend fun get(id: String): SkillEntity?
+
+    @Query("SELECT * FROM skills WHERE id IN (:ids) ORDER BY name")
+    suspend fun getAll(ids: List<String>): List<SkillEntity>
+
+    @Upsert
+    suspend fun upsert(skill: SkillEntity)
+
+    @Query("DELETE FROM skills WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+@Dao
+interface AutomationDao {
+    @Query("SELECT * FROM automations ORDER BY created_at DESC")
+    fun observeAll(): Flow<List<AutomationEntity>>
+
+    @Query("SELECT * FROM automations WHERE bot_id = :botId ORDER BY created_at DESC")
+    fun observeByBot(botId: String): Flow<List<AutomationEntity>>
+
+    @Query("SELECT * FROM automations WHERE id = :id")
+    suspend fun get(id: String): AutomationEntity?
+
+    @Query("SELECT * FROM automations WHERE enabled = 1")
+    suspend fun listEnabled(): List<AutomationEntity>
+
+    @Upsert
+    suspend fun upsert(automation: AutomationEntity)
+
+    @Query("DELETE FROM automations WHERE id = :id")
+    suspend fun delete(id: String)
+}

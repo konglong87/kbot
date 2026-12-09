@@ -38,4 +38,8 @@
     <string name="settings_about_name">kbot</string>
     <string name="settings_about_version">版本 %1$s</string>
     <string name="settings_about_desc">一群有性格的 bot，既能陪你聊天，也能替你操作手机。密钥只加密保存在这台手机上。</string>
+    <string name="settings_skills_title">技能</string>
+    <string name="settings_skills_desc">可复用的做事方法，挂到 bot 上就能照着做。</string>
+    <string name="settings_automations_title">定时任务与主动提醒</string>
+    <string name="settings_automations_desc">到点、收到通知或任务跑完时，让 bot 主动去办事、来找你。</string>
 </resources>

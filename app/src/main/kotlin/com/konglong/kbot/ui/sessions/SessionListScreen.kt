@@ -2,6 +2,7 @@
 
 package com.konglong.kbot.ui.sessions
 
+import androidx.compose.material.icons.filled.Dashboard
 import com.konglong.kbot.core.session.DisplayMode
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -113,6 +114,7 @@ fun SessionListScreen(container: AppContainer, nav: Navigator) {
                     title = { Text(stringResource(R.string.sessions_title), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary) },
                     actions = {
                         IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, stringResource(R.string.sessions_search)) }
+                        IconButton(onClick = { nav.push(Route.Dashboard) }) { Icon(Icons.Filled.Dashboard, stringResource(R.string.sessions_open_dashboard)) }
                         IconButton(onClick = { nav.push(Route.Bots) }) { Icon(Icons.Filled.SmartToy, stringResource(R.string.sessions_open_bots)) }
                         IconButton(onClick = { nav.push(Route.Settings) }) { Icon(Icons.Filled.Settings, stringResource(R.string.sessions_open_settings)) }
                     },

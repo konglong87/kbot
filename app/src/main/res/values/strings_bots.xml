@@ -40,4 +40,12 @@
 
     <string name="tool_group_phone_title">操作手机</string>
     <string name="tool_group_phone_summary">读屏幕、点击、输入、滑动、打开 App。打开后它能替你在手机上办事；遇到敏感操作会先问你。</string>
+    <string name="tool_group_memory_title">记忆</string>
+    <string name="tool_group_memory_summary">记住你说过的偏好和事实，下次聊天还记得；可以在「记忆」里查看和删除。</string>
+    <string name="tool_group_skills_title">技能</string>
+    <string name="tool_group_skills_summary">需要时翻看挂在它身上的技能，照着做事。</string>
+    <string name="tool_group_schedule_title">定时任务</string>
+    <string name="tool_group_schedule_summary">帮你定提醒、定时去办事，到点主动来找你。</string>
+    <string name="bot_edit_section_skills">技能</string>
+    <string name="bot_edit_memory_entry">查看它记住的事</string>
 </resources>

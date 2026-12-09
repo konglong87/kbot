@@ -12,6 +12,19 @@ sealed interface Route {
     data object Settings : Route
     data object Pairing : Route
     data object DeviceSetup : Route
+
+    // 第二波
+    /** 多 session 任务看管面板。 */
+    data object Dashboard : Route
+    data class BotMemory(val botId: String) : Route
+    data object Skills : Route
+    /** skillId 为 null 表示新建。 */
+    data class SkillEdit(val skillId: String?) : Route
+    data object Automations : Route
+    /** automationId 为 null 表示新建；新建时可以预先指定 bot。 */
+    data class AutomationEdit(val automationId: String?, val botId: String? = null) : Route
+    /** 全屏语音对话。 */
+    data class Voice(val sessionId: String) : Route
 }
 
 /** 极简的返回栈导航，不引第三方导航库。 */

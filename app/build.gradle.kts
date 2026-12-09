@@ -46,6 +46,7 @@ dependencies {
     implementation(project(":data"))
     implementation(project(":device"))
     implementation(project(":shell"))
+    implementation(project(":automation"))
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(platform(libs.compose.bom))
