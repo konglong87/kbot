@@ -2,22 +2,27 @@ package com.konglong.kbot.device
 
 import android.content.Context
 import com.konglong.kbot.core.event.EventBus
-import com.konglong.kbot.core.screen.ActionOutcome
-import com.konglong.kbot.core.screen.DisplayTarget
-import com.konglong.kbot.core.screen.ScreenAction
 import com.konglong.kbot.core.screen.ScreenActuator
 import com.konglong.kbot.core.screen.ScreenCapturer
 import com.konglong.kbot.core.screen.ScreenReader
-import com.konglong.kbot.core.screen.ScreenSnapshot
-import com.konglong.kbot.core.screen.Screenshot
 import com.konglong.kbot.core.screen.SensitivityClassifier
+import com.konglong.kbot.core.tools.phone.DefaultSensitivityClassifier
+import com.konglong.kbot.device.access.AccessibilityActuator
+import com.konglong.kbot.device.access.AccessibilityCapturer
+import com.konglong.kbot.device.access.AccessibilityScreenReader
+import com.konglong.kbot.device.access.NodeStore
+import com.konglong.kbot.device.overlay.SessionStatusTracker
+import com.konglong.kbot.device.service.RunningSessionsService
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
- * :device 对外的入口，由 :app 的 AppContainer 构造。构造函数和下面这些属性的类型不要改。
- * W3 负责把桩换成真实实现（无障碍读屏、手势、系统截屏、悬浮条、前台服务）。
+ * :device 对外的入口，由 :app 的 AppContainer 构造。
+ * 无障碍读屏、手势、系统截屏、悬浮进度条、前台服务都在这里汇总。
  */
 class DeviceModule(
     context: Context,
@@ -27,27 +32,51 @@ class DeviceModule(
     private val stopSession: (sessionId: String) -> Unit,
 ) {
     private val appContext = context.applicationContext
+    private val store = NodeStore()
 
     /** 无障碍服务是否已开启并连上。 */
-    val accessibilityEnabled: StateFlow<Boolean> = MutableStateFlow(false)
+    val accessibilityEnabled: StateFlow<Boolean> =
+        DeviceHub.service.map { it != null }.stateIn(scope, SharingStarted.Eagerly, DeviceHub.service.value != null)
 
     /** 主屏和虚拟屏的读屏（无障碍，按 displayId 取窗口）。 */
-    val screenReader: ScreenReader = object : ScreenReader {
-        override suspend fun read(target: DisplayTarget): ScreenSnapshot = TODO("W3 实现")
-    }
+    val screenReader: ScreenReader = AccessibilityScreenReader(appContext, store)
 
     /** 主屏的动作执行（无障碍手势 + 启动 App）。 */
-    val mainActuator: ScreenActuator = object : ScreenActuator {
-        override suspend fun perform(target: DisplayTarget, action: ScreenAction): ActionOutcome = TODO("W3 实现")
-    }
+    val mainActuator: ScreenActuator = AccessibilityActuator(appContext, store)
 
     /** 主屏截屏（无障碍 takeScreenshot，API 30+）。 */
-    val mainCapturer: ScreenCapturer = object : ScreenCapturer {
-        override suspend fun capture(target: DisplayTarget): Screenshot? = null
+    val mainCapturer: ScreenCapturer = AccessibilityCapturer()
+
+    val sensitivityClassifier: SensitivityClassifier = DefaultSensitivityClassifier()
+
+    /**
+     * 悬浮条上显示的名字（一般是 bot 名）。session 第一次出现时调用一次，查不到返回 null。
+     * 由 :app 设置；不设置时悬浮条只显示「任务」。
+     */
+    @Volatile
+    var sessionLabel: suspend (sessionId: String) -> String? = { null }
+
+    private val tracker: SessionStatusTracker = SessionStatusTracker { id ->
+        scope.launch { sessionLabel(id)?.let { tracker.setLabel(id, it) } }
     }
 
-    val sensitivityClassifier: SensitivityClassifier = SensitivityClassifier { _, _ -> null }
+    private var started = false
 
     /** 应用启动时调用一次：开始监听事件，按需显示悬浮进度条、启停前台服务。 */
-    fun start() {}
+    fun start() {
+        if (started) return
+        started = true
+        DeviceHub.stopSession = stopSession
+        scope.launch { events.events.collect { tracker.onEvent(it) } }
+        scope.launch {
+            var wasRunning = false
+            tracker.statuses.collect { list ->
+                DeviceHub.statuses.value = list
+                val running = list.isNotEmpty()
+                // 空 → 有任务时拉起前台服务；有任务 → 空时服务自己会关
+                if (running && !wasRunning) RunningSessionsService.start(appContext)
+                wasRunning = running
+            }
+        }
+    }
 }

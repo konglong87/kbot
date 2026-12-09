@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="device_a11y_label">kbot 手机操作</string>
+    <string name="device_a11y_description">让 kbot 在你发出任务后，读取屏幕上的文字、点击、输入和滑动，替你操作手机。只在你交给 bot 任务时才会动作，随时可以在悬浮条或通知里停止。</string>
+
+    <string name="device_overlay_stop">停止</string>
+    <string name="device_overlay_preparing">准备中</string>
+    <string name="device_overlay_step">第 %1$d/%2$d 步</string>
+    <string name="device_overlay_queued">排队等屏中</string>
+    <string name="device_overlay_awaiting">等你确认</string>
+    <string name="device_overlay_more">还有 %1$d 个任务运行中</string>
+    <string name="device_session_fallback">任务</string>
+
+    <string name="device_notif_channel">任务运行中</string>
+    <string name="device_notif_title">kbot 正在工作</string>
+    <string name="device_notif_count">%1$d 个任务运行中</string>
+    <string name="device_notif_stop_all">全部停止</string>
+
+    <string name="device_setup_title">手机操作权限</string>
+    <string name="device_setup_back">返回</string>
+    <string name="device_setup_intro">bot 要替你操作手机，需要下面的权限。权限只用在你交给 bot 的任务上，付款、发消息、删除这类操作会先问你。</string>
+    <string name="device_setup_a11y_title">无障碍服务</string>
+    <string name="device_setup_a11y_why">读取屏幕上的文字、模拟点击和滑动、截屏都要靠它。这是安卓提供的辅助功能，没有它 bot 看不到也点不了屏幕。</string>
+    <string name="device_setup_a11y_on">已开启，可以使用</string>
+    <string name="device_setup_a11y_off">未开启</string>
+    <string name="device_setup_a11y_button">去系统设置开启</string>
+    <string name="device_setup_a11y_steps">在系统的「无障碍」里找到「kbot 手机操作」，打开开关并同意。回到这里会自动刷新状态。</string>
+    <string name="device_setup_notif_title">通知</string>
+    <string name="device_setup_notif_why">任务运行时，通知栏会显示运行中的任务数和「全部停止」按钮，也能防止 kbot 在后台被系统杀掉。</string>
+    <string name="device_setup_notif_on">已允许</string>
+    <string name="device_setup_notif_off">未允许</string>
+    <string name="device_setup_notif_button">允许通知</string>
+    <string name="device_setup_notif_settings">去系统设置打开</string>
+    <string name="device_setup_overlay_title">悬浮进度条</string>
+    <string name="device_setup_overlay_why">任务运行时，屏幕上会出现一个小条，显示进度并带「停止」按钮，可以拖动。它由无障碍服务显示，不需要额外的悬浮窗权限。</string>
+</resources>
