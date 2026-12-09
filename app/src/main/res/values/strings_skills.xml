@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="skills_title">技能</string>
+    <string name="skills_new">新建技能</string>
+    <string name="skills_builtin_tag">内置</string>
+    <string name="skills_intro">技能是一段可复用的做事方法。在角色卡的「技能」里勾上，bot 遇到对得上的事就会先读它再动手。</string>
+    <string name="skills_no_description">（没有简介）</string>
+
+    <string name="skill_edit_title_new">新建技能</string>
+    <string name="skill_edit_title_edit">编辑技能</string>
+    <string name="skill_edit_title_view">查看技能</string>
+    <string name="skill_edit_name">名字</string>
+    <string name="skill_edit_description">一句话简介</string>
+    <string name="skill_edit_description_hint">bot 靠这句话判断什么时候该用它</string>
+    <string name="skill_edit_instructions">正文（Markdown）</string>
+    <string name="skill_edit_instructions_hint">写清楚适用场景、步骤和要注意的事，一步一行。</string>
+    <string name="skill_edit_tab_write">编辑</string>
+    <string name="skill_edit_tab_preview">预览</string>
+    <string name="skill_edit_preview_empty">还没有内容可预览</string>
+    <string name="skill_edit_name_blank">名字不能为空</string>
+    <string name="skill_edit_body_blank">正文不能为空</string>
+    <string name="skill_edit_not_found">这个技能不存在了</string>
+    <string name="skill_edit_builtin_note">这是内置技能，不能直接修改或删除。想改的话，复制一份再改。</string>
+    <string name="skill_edit_duplicate">复制一份再改</string>
+    <string name="skill_edit_delete">删除这个技能</string>
+    <string name="skill_edit_delete_title">删除技能？</string>
+    <string name="skill_edit_delete_text">「%1$s」会被删除，所有挂着它的 bot 也会取消挂载。</string>
+    <string name="skill_edit_discard_title">放弃修改？</string>
+    <string name="skill_edit_discard_text">改动还没保存，现在离开会丢掉。</string>
+    <string name="skill_edit_discard">放弃</string>
+
+    <string name="skill_picker_empty">还没有技能。</string>
+    <string name="skill_picker_hint">勾选后，这个 bot 就掌握了这项技能（需要打开上面的「技能」工具）。</string>
+</resources>
