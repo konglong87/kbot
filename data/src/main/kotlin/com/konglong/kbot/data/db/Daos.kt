@@ -120,6 +120,14 @@ interface SkillDao {
 
     @Query("DELETE FROM skills WHERE id = :id")
     suspend fun delete(id: String)
+
+    /** 名字不区分大小写地找一个技能，用来在写入前检查重名。 */
+    @Query("SELECT * FROM skills WHERE LOWER(name) = LOWER(:name) LIMIT 1")
+    suspend fun findByName(name: String): SkillEntity?
+
+    /** 挂着某个技能的 bot（skill_ids 是逗号分隔的 id，先粗筛，调用方再精确核对）。 */
+    @Query("SELECT * FROM bots WHERE skill_ids LIKE '%' || :skillId || '%'")
+    suspend fun botsMentioning(skillId: String): List<BotEntity>
 }
 
 @Dao
