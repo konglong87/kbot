@@ -196,6 +196,7 @@ internal class PhoneToolkit(
         val outcome = perform(screen, action, before)
         if (!outcome.ok) return ToolResult.error("$what 失败：${outcome.message.ifBlank { "执行器没有给出原因" }}")
 
+        if (action is ScreenAction.LaunchApp) delay(config.launchExtraMillis)
         val after = try {
             settle(screen)
         } catch (e: CancellationException) {
