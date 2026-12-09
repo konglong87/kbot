@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="common_cancel">取消</string>
+    <string name="common_confirm">确定</string>
+    <string name="common_delete">删除</string>
+    <string name="common_save">保存</string>
+    <string name="common_back">返回</string>
+
+    <string name="state_idle">空闲</string>
+    <string name="state_running">运行中</string>
+    <string name="state_awaiting_confirmation">等你确认</string>
+    <string name="state_completed">已完成</string>
+    <string name="state_failed">失败</string>
+</resources>
