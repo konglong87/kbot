@@ -37,7 +37,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** 需要提示用户的一次性消息，界面按种类映射成文案。 */
-enum class ChatNotice { ALREADY_RUNNING, SEND_FAILED, IMAGE_FAILED, IMAGE_LIMIT }
+enum class ChatNotice { ALREADY_RUNNING, SEND_FAILED, IMAGE_FAILED, IMAGE_LIMIT, VOICE_UNAVAILABLE, VOICE_DENIED, VOICE_FAILED }
 
 data class ChatUiState(
     /** 仓库里的第一份数据还没到。 */
@@ -215,6 +215,8 @@ class ChatViewModel(
     }
 
     fun dismissNotice() = local.update { it.copy(notice = null) }
+
+    fun showNotice(notice: ChatNotice) = setNotice(notice)
 
     private fun setNotice(notice: ChatNotice) = local.update { it.copy(notice = notice) }
 
