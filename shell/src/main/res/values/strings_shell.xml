@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shell_pairing_title">无线调试配对</string>
+    <string name="shell_back">返回</string>
+
+    <string name="shell_state_not_paired">还没有配对</string>
+    <string name="shell_state_ready">已连接，可以在后台虚拟屏上工作</string>
+    <string name="shell_state_connecting">正在连接：%1$s</string>
+    <string name="shell_state_error">连接出错：%1$s</string>
+
+    <string name="shell_action_retry">重试连接</string>
+    <string name="shell_action_forget">断开并忘记配对</string>
+    <string name="shell_action_repair">重新配对</string>
+
+    <string name="shell_why">kbot 要在后台虚拟屏上替你操作手机，需要「无线调试」授予的 shell 权限。配对只需做一次，之后会自动连接；这个权限只在本机内部使用，不会连到别的设备。</string>
+
+    <string name="shell_step1_title">① 打开开发者选项</string>
+    <string name="shell_step1_body">设置 → 关于手机，连续点按「版本号」7 次，直到提示已进入开发者模式。已经开过就跳过这一步。</string>
+    <string name="shell_step1_button">打开「关于手机」</string>
+
+    <string name="shell_step2_title">② 连上 Wi‑Fi，打开「无线调试」</string>
+    <string name="shell_step2_body">设置 → 系统 → 开发者选项 → 无线调试，打开开关，并在弹窗里选「允许」。手机必须连着 Wi‑Fi（没有网络的 Wi‑Fi 也行）。</string>
+    <string name="shell_step2_button">打开开发者选项</string>
+
+    <string name="shell_step3_title">③ 用配对码配对</string>
+    <string name="shell_step3_body">在「无线调试」页点「使用配对码配对设备」，会弹出 6 位配对码。这个弹窗一离开就会消失，所以请不要切回 kbot：直接下拉通知栏，在「kbot 配对」通知里输入配对码即可。</string>
+    <string name="shell_step3_notify_button">发出配对通知</string>
+    <string name="shell_step3_notify_denied">没有通知权限时，只能切回 kbot 输入：先在配对弹窗里记住配对码，回到这里填写，再点「配对」。</string>
+
+    <string name="shell_discovery_off">还没开始查找配对窗口</string>
+    <string name="shell_discovery_searching">正在查找配对窗口……请确认「使用配对码配对设备」的弹窗开着</string>
+    <string name="shell_discovery_found">已找到配对窗口（端口 %1$d）</string>
+
+    <string name="shell_code_label">配对码（6 位数字）</string>
+    <string name="shell_pair_button">配对</string>
+    <string name="shell_pairing_busy">正在配对……</string>
+    <string name="shell_pair_ok">配对成功，正在连接</string>
+    <string name="shell_manual_toggle">查不到配对窗口？手动填写地址</string>
+    <string name="shell_manual_hint">配对弹窗里的「IP 地址和端口」，如 192.168.1.5:41835</string>
+
+    <string name="shell_err_no_endpoint">还没发现配对窗口：请先在「无线调试」里打开「使用配对码配对设备」，或手动填写地址</string>
+    <string name="shell_err_bad_code">配对码要 6 位数字</string>
+    <string name="shell_err_bad_address">地址格式不对，应为 IP:端口</string>
+    <string name="shell_err_wrong_code">配对码不对，或配对窗口已经换了新码，请对照弹窗重新输入</string>
+    <string name="shell_err_network">没能连上配对窗口：%1$s</string>
+    <string name="shell_err_protocol">设备返回了意外的内容：%1$s</string>
+
+    <string name="shell_notif_channel">无线调试配对</string>
+    <string name="shell_notif_title">kbot 配对</string>
+    <string name="shell_notif_waiting">先在「无线调试」里点「使用配对码配对设备」</string>
+    <string name="shell_notif_input">在这里输入弹窗里的 6 位配对码</string>
+    <string name="shell_notif_input_label">配对码</string>
+    <string name="shell_notif_input_action">输入配对码</string>
+    <string name="shell_notif_working">正在配对……</string>
+    <string name="shell_notif_success">配对成功，kbot 已拿到 shell 权限</string>
+    <string name="shell_notif_failed">配对失败：%1$s</string>
+</resources>
