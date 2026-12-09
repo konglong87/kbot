@@ -2,11 +2,24 @@ package com.konglong.kbot.data.db
 
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.konglong.kbot.core.tool.ToolGroups
+import com.konglong.kbot.data.BuiltinSkills
+import com.konglong.kbot.data.DefaultBots
+import com.konglong.kbot.data.encodeToolGroups
 
 /** v1 → v2：bot 加技能列，新增记忆、技能、自动任务三张表。建表语句取自 schemas/2.json，和 Room 期望的结构一字不差。 */
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         MIGRATION_1_2_SQL.forEach { db.execSQL(it) }
+        // 老用户的默认管家也打开记忆和技能；用户自己改过工具开关的不动
+        db.execSQL(
+            "UPDATE `bots` SET `tool_groups` = ?, `skill_ids` = ? WHERE `id` = ? AND `tool_groups` = 'phone'",
+            arrayOf<Any>(
+                encodeToolGroups(setOf(ToolGroups.PHONE, ToolGroups.MEMORY, ToolGroups.SKILLS)),
+                encodeToolGroups(BuiltinSkills.PHONE_BUTLER_SKILL_IDS),
+                DefaultBots.PHONE_BUTLER_ID,
+            ),
+        )
     }
 }
 
