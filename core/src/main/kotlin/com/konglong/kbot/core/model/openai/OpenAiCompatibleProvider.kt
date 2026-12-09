@@ -59,10 +59,11 @@ class OpenAiCompatibleProvider(
 ) : ModelProvider {
     override val kind = ProviderKind.OPENAI_COMPATIBLE
 
-    private val endpoint: String =
-        (config.baseUrl?.takeIf { it.isNotBlank() } ?: DEFAULT_BASE_URL).trimEnd('/') + "/chat/completions"
+    private val endpoint: String? =
+        config.baseUrl?.takeIf { it.isNotBlank() }?.trimEnd('/')?.plus("/chat/completions")
 
     override fun stream(request: ModelRequest): Flow<ModelStreamEvent> = flow {
+        val endpoint = endpoint ?: throw ModelException(ModelException.Kind.BAD_REQUEST, "OpenAI 兼容接口还没填写服务地址")
         val body = buildRequestBody(request).toString().toRequestBody(JSON_TYPE)
         val httpRequest = Request.Builder()
             .url(endpoint)
@@ -239,7 +240,6 @@ class OpenAiCompatibleProvider(
     }
 
     companion object {
-        const val DEFAULT_BASE_URL = "https://api.openai.com/v1"
         private const val MAX_ERROR_BYTES = 4096L
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 

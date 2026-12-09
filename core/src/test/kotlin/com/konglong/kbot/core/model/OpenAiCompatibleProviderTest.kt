@@ -137,7 +137,7 @@ class OpenAiCompatibleProviderTest {
         val schema = buildJsonObject { put("type", "object"); putJsonObject("properties") { putJsonObject("x") { put("type", "integer") } } }
         val png = ContentBlock.Image("image/png", "QUJD")
         val request = ModelRequest(
-            model = "deepseek-chat",
+            model = "compat-model-x",
             system = "系统提示",
             messages = listOf(
                 ChatMessage.user("点一下"),
@@ -159,7 +159,7 @@ class OpenAiCompatibleProviderTest {
         assertEquals("/v1/chat/completions", recorded.path)
         assertEquals("Bearer sk-test", recorded.getHeader("Authorization"))
         val body = Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
-        assertEquals("deepseek-chat", body["model"]!!.jsonPrimitive.content)
+        assertEquals("compat-model-x", body["model"]!!.jsonPrimitive.content)
         assertEquals("true", body["stream"]!!.jsonPrimitive.content)
         assertEquals("777", body["max_tokens"]!!.jsonPrimitive.content)
         val tool = body["tools"]!!.jsonArray.single().jsonObject

@@ -6,6 +6,7 @@ import com.konglong.kbot.core.event.EventBus
 import com.konglong.kbot.core.event.FlowEventBus
 import com.konglong.kbot.core.event.KbotEvent
 import com.konglong.kbot.core.model.DefaultModelProviderFactory
+import com.konglong.kbot.core.model.fake.DemoModelProvider
 import com.konglong.kbot.core.screen.CompositeScreenController
 import com.konglong.kbot.core.screen.DisplayTarget
 import com.konglong.kbot.core.screen.FifoDisplayArbiter
@@ -55,7 +56,7 @@ class AppContainer(context: Context) {
             sessions = data.sessions,
             messages = data.messages,
             settings = modelSettings,
-            providers = DefaultModelProviderFactory(fake = null),
+            providers = DefaultModelProviderFactory(fake = DemoModelProvider()),
             agent = DefaultAgentRunner(),
             tools = tools,
             events = events,
@@ -66,6 +67,7 @@ class AppContainer(context: Context) {
     }
 
     fun start() {
+        device.sessionLabel = { id -> data.sessions.get(id)?.let { s -> data.bots.get(s.botId)?.name } }
         appScope.launch { arbiter.occupancy.collect { events.emit(KbotEvent.DisplayOccupancyChanged(it)) } }
         device.start()
         shell.start()
