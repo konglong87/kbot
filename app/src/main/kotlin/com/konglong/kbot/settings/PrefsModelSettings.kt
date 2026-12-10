@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.konglong.kbot.core.model.ProviderConfig
 import com.konglong.kbot.core.model.ProviderKind
 import com.konglong.kbot.core.settings.DefaultModels
+import com.konglong.kbot.core.settings.ModelRoute
 import com.konglong.kbot.core.settings.ModelSettings
 import com.konglong.kbot.core.settings.ProviderSettings
 import com.konglong.kbot.core.settings.SecretStore
@@ -13,6 +14,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 
 /**
  * 非敏感设置（地址、模型名）存 SharedPreferences，API Key 交给 [SecretStore]。
@@ -61,6 +64,23 @@ class PrefsModelSettings internal constructor(
         return ProviderConfig(kind, apiKey, s.baseUrl, s.defaultModel)
     }
 
+    override fun observeFallbacks(): Flow<List<ModelRoute>> = version.map { readFallbacks() }
+
+    override suspend fun fallbacks(): List<ModelRoute> = readFallbacks()
+
+    override suspend fun saveFallbacks(routes: List<ModelRoute>) {
+        val cleaned = routes.map { it.copy(model = it.model?.trim()?.takeIf { m -> m.isNotEmpty() }) }.distinct()
+        withContext(Dispatchers.IO) {
+            prefs.edit().putString(FALLBACKS_KEY, RoutesJson.encodeToString(routesSerializer, cleaned)).commit()
+        }
+        version.value++
+    }
+
+    private fun readFallbacks(): List<ModelRoute> {
+        val raw = prefs.getString(FALLBACKS_KEY, null) ?: return emptyList()
+        return runCatching { RoutesJson.decodeFromString(routesSerializer, raw) }.getOrDefault(emptyList())
+    }
+
     private suspend fun snapshot(): List<ProviderSettings> = listOf(
         read(ProviderKind.ANTHROPIC, hasApiKey = hasKey(ProviderKind.ANTHROPIC)),
         read(ProviderKind.OPENAI_COMPATIBLE, hasApiKey = hasKey(ProviderKind.OPENAI_COMPATIBLE)),
@@ -82,6 +102,9 @@ class PrefsModelSettings internal constructor(
     companion object {
         private const val PREFS_NAME = "kbot_model_settings"
         private const val FAKE_MODEL = "fake"
+        private const val FALLBACKS_KEY = "fallback_routes"
+        private val RoutesJson = Json { ignoreUnknownKeys = true }
+        private val routesSerializer = ListSerializer(ModelRoute.serializer())
 
         private fun baseUrlKey(kind: ProviderKind) = "${kind.name}.base_url"
         private fun modelKey(kind: ProviderKind) = "${kind.name}.model"

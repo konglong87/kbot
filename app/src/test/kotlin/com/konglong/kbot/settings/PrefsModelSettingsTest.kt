@@ -94,4 +94,17 @@ class PrefsModelSettingsTest {
         assertTrue(prefs.map.isEmpty())
         assertTrue(secrets.map.isEmpty())
     }
+
+    @Test
+    fun `备用模型按顺序保存、去重，删掉后不再返回`() = kotlinx.coroutines.test.runTest {
+        val a = com.konglong.kbot.core.settings.ModelRoute(ProviderKind.OPENAI_COMPATIBLE, " deepseek-flash ")
+        val b = com.konglong.kbot.core.settings.ModelRoute(ProviderKind.ANTHROPIC, null)
+        settings.saveFallbacks(listOf(a, b, a))
+        kotlin.test.assertEquals(
+            listOf(com.konglong.kbot.core.settings.ModelRoute(ProviderKind.OPENAI_COMPATIBLE, "deepseek-flash"), b),
+            settings.fallbacks(),
+        )
+        settings.saveFallbacks(listOf(b))
+        kotlin.test.assertEquals(listOf(b), settings.observeFallbacks().first())
+    }
 }

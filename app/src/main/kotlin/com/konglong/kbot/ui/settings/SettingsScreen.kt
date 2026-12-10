@@ -65,6 +65,7 @@ fun SettingsScreen(container: AppContainer, nav: Navigator) {
         factory = viewModelFactoryOf { SettingsViewModel(container.modelSettings, container.secrets) },
     )
     val providers by vm.providers.collectAsStateWithLifecycle()
+    val fallbacks by vm.fallbacks.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val savedToast = stringResource(R.string.settings_saved_toast)
     val versionName = remember {
@@ -94,6 +95,7 @@ fun SettingsScreen(container: AppContainer, nav: Navigator) {
                     Toast.makeText(context, savedToast, Toast.LENGTH_SHORT).show()
                 }, onClearKey = { vm.clearKey(ui.settings.kind) })
             }
+            FallbackModelsSection(fallbacks, onAdd = vm::addFallback, onRemove = vm::removeFallback)
             Text(
                 stringResource(R.string.settings_fake_hint),
                 style = MaterialTheme.typography.bodySmall,

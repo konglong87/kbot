@@ -44,4 +44,15 @@
     <string name="settings_automations_desc">到点、收到通知或任务跑完时，让 bot 主动去办事、来找你。</string>
     <string name="settings_remote_title">电脑端遥控</string>
     <string name="settings_remote_desc">在同一个 Wi‑Fi 下，用电脑浏览器看对话、发消息、管任务。</string>
+    <string name="settings_fallback_title">备用模型</string>
+    <string name="settings_fallback_desc">bot 自己的模型出错（限流、过载、服务不可用、模型没开通）时，按顺序自动换用下面的模型，冷却一分钟后再回到原来的模型。同一家接口沿用上面填的地址和密钥。</string>
+    <string name="settings_fallback_empty">还没有备用模型。</string>
+    <string name="settings_fallback_item">%1$d. %2$s · %3$s</string>
+    <string name="settings_fallback_default_model">该家默认模型</string>
+    <string name="settings_fallback_remove">删除这个备用模型</string>
+    <string name="settings_fallback_model">模型名</string>
+    <string name="settings_fallback_add">添加</string>
+    <string name="settings_fallback_kind_claude">Claude</string>
+    <string name="settings_fallback_kind_openai">OpenAI 兼容</string>
+    <string name="settings_fallback_kind_fake">演示</string>
 </resources>

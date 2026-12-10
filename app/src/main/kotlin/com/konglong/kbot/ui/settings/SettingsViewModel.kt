@@ -3,6 +3,7 @@ package com.konglong.kbot.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.konglong.kbot.core.model.ProviderKind
+import com.konglong.kbot.core.settings.ModelRoute
 import com.konglong.kbot.core.settings.ModelSettings
 import com.konglong.kbot.core.settings.ProviderSettings
 import com.konglong.kbot.core.settings.SecretStore
@@ -49,6 +50,23 @@ class SettingsViewModel(
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** 备用模型，按顺序。 */
+    val fallbacks: StateFlow<List<ModelRoute>> = settings.observeFallbacks()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun addFallback(kind: ProviderKind, model: String) {
+        val name = model.trim()
+        if (name.isEmpty()) return
+        viewModelScope.launch { settings.saveFallbacks(settings.fallbacks() + ModelRoute(kind, name)) }
+    }
+
+    fun removeFallback(index: Int) {
+        viewModelScope.launch {
+            val now = settings.fallbacks()
+            if (index in now.indices) settings.saveFallbacks(now.filterIndexed { i, _ -> i != index })
+        }
+    }
 
     /** [newKey] 为空白表示不改密钥。 */
     fun save(kind: ProviderKind, baseUrl: String, model: String, newKey: String) {

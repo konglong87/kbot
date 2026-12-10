@@ -1,5 +1,7 @@
 package com.konglong.kbot.core.session
 
+import com.konglong.kbot.core.settings.ModelRoute
+import com.konglong.kbot.core.model.FallbackModelProvider
 import com.konglong.kbot.core.agent.AgentLimits
 import com.konglong.kbot.core.agent.AgentListener
 import com.konglong.kbot.core.agent.AgentOutcome
@@ -70,6 +72,9 @@ class DefaultSessionRuntime(
     private val contributors: List<PromptContributor> = emptyList(),
     private val clock: () -> Long = System::currentTimeMillis,
 ) : SessionRuntime {
+    /** 模型冷却状态跨轮次、跨 session 共享：主模型挂了，下一轮不用再先撞一次。 */
+    private val modelCooldowns = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
 
     /** 一轮运行的现场。 */
     private class Run {
@@ -183,9 +188,20 @@ class DefaultSessionRuntime(
         val session = sessions.get(sessionId) ?: return SessionInput.Fail("这个会话已经被删除了")
         val bot = bots.get(session.botId) ?: return SessionInput.Fail("这个 bot 已经被删除了")
         val kind = bot.model.provider
-        val config = settings.resolve(kind) ?: return SessionInput.Fail("还没配置 ${providerDisplayName(kind)} 的 API Key")
-        val model = bot.model.model?.takeIf { it.isNotBlank() } ?: config.defaultModel
-        val provider = providers.create(config)
+        // bot 自己的模型在前，设置里的备用模型依次在后；没配密钥的那家跳过
+        val routes = (listOf(ModelRoute(kind, bot.model.model)) + settings.fallbacks()).distinct()
+        val candidates = routes.mapNotNull { route ->
+            val config = settings.resolve(route.kind) ?: return@mapNotNull null
+            val name = route.model?.takeIf { it.isNotBlank() } ?: config.defaultModel
+            FallbackModelProvider.Candidate(providers.create(config), name)
+        }.distinctBy { it.provider.kind to it.model }
+        if (candidates.isEmpty()) return SessionInput.Fail("还没配置 ${providerDisplayName(kind)} 的 API Key")
+        val model = candidates.first().model
+        val provider = if (candidates.size == 1) candidates.first().provider else {
+            FallbackModelProvider(candidates, coolingUntil = modelCooldowns, clock = clock) { from, to, reason ->
+                events.emit(KbotEvent.Progress(sessionId, 0, limits.maxSteps, "「${from.label}」暂时不可用（${reason.message}），改用「${to.label}」"))
+            }
+        }
         val toolSet = tools.forGroups(bot.enabledToolGroups)
         val history = repairDanglingToolUses(messages.list(sessionId))
         val basePrompt = SystemPrompts.build(

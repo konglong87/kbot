@@ -100,10 +100,14 @@ class InMemoryMessages : MessageRepository {
     override suspend fun clear(sessionId: String) { state.value = state.value - sessionId }
 }
 
-class FakeSettings(var configs: MutableMap<ProviderKind, ProviderConfig> = mutableMapOf()) : ModelSettings {
+class FakeSettings(
+    var configs: MutableMap<ProviderKind, ProviderConfig> = mutableMapOf(),
+    var fallbackRoutes: List<com.konglong.kbot.core.settings.ModelRoute> = emptyList(),
+) : ModelSettings {
     override fun observe(): Flow<List<ProviderSettings>> = emptyFlow()
     override suspend fun save(settings: ProviderSettings, apiKey: String?) = Unit
     override suspend fun resolve(kind: ProviderKind) = configs[kind]
+    override suspend fun fallbacks() = fallbackRoutes
 }
 
 // ---- 假模型 ----

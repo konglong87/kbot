@@ -55,7 +55,8 @@ import kotlin.test.assertTrue
 /**
  * 用真实模型跑的测试，默认跳过。要跑时设置环境变量（密钥只在运行时读，不进仓库、不打日志）：
  *
- *     KBOT_LIVE_BASE_URL=https://.../v1 KBOT_LIVE_API_KEY=... KBOT_LIVE_MODEL=... ./gradlew :core:test --tests '*LiveModelTest*'
+ *     KBOT_LIVE_BASE_URL=https://.../v1 KBOT_LIVE_API_KEY=... KBOT_LIVE_MODEL=... [KBOT_LIVE_FALLBACK_MODEL=...] \
+ *         ./gradlew :core:test --tests '*LiveModelTest*' --rerun
  *
  * 手机用一个在内存里模拟「设置」应用的假屏幕代替，其余都是真实代码：OpenAI 兼容提供方、智能体循环、session 运行时、手机工具、记忆。
  * 过程记录写到 core/build/live-report.txt。
@@ -64,6 +65,8 @@ class LiveModelTest {
     private val baseUrl = System.getenv("KBOT_LIVE_BASE_URL")
     private val apiKey = System.getenv("KBOT_LIVE_API_KEY")
     private val model = System.getenv("KBOT_LIVE_MODEL")
+    /** 可选：备用模型，同一个地址和密钥。 */
+    private val fallbackModel = System.getenv("KBOT_LIVE_FALLBACK_MODEL")?.takeIf { it.isNotBlank() }
     private val report = File("build/live-report.txt")
 
     private fun requireLive() = assumeTrue("没有设置 KBOT_LIVE_* 环境变量，跳过真实模型测试", !baseUrl.isNullOrBlank() && !apiKey.isNullOrBlank() && !model.isNullOrBlank())
@@ -120,7 +123,26 @@ class LiveModelTest {
         }
     }
 
-    private inner class Env(phone: SimulatedSettingsPhone, groups: Set<String>) {
+    @Test
+    fun `主模型不可用时自动换备用模型把事办完`() = runBlocking {
+        requireLive()
+        assumeTrue("没有设置 KBOT_LIVE_FALLBACK_MODEL，跳过", fallbackModel != null)
+        val phone = SimulatedSettingsPhone()
+        // 主模型故意填一个服务上不存在的名字，逼它切换
+        val env = Env(phone, groups = setOf(ToolGroups.PHONE), primaryModel = "kbot-no-such-model")
+        try {
+            val id = env.run("打开设置，进到「显示」，把「深色主题」打开。")
+            log("== 强制切换：状态 ${env.sessions.get(id)!!.state}，深色主题=${phone.darkOn}，切换提示：${env.switchNotes.distinct()}")
+            env.toolLog.forEach { log("   $it") }
+            assertEquals(SessionState.COMPLETED, env.sessions.get(id)!!.state, env.sessions.get(id)!!.lastError)
+            assertTrue(phone.darkOn)
+            assertTrue(env.switchNotes.isNotEmpty(), "没有发生切换")
+        } finally {
+            env.close()
+        }
+    }
+
+    private inner class Env(phone: SimulatedSettingsPhone, groups: Set<String>, primaryModel: String? = null) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val bots = InMemoryBots()
         val sessions = InMemorySessions()
@@ -128,12 +150,16 @@ class LiveModelTest {
         val memories = FakeMemoryRepository()
         val bus = FlowEventBus(4096)
         val toolLog = mutableListOf<String>()
+        val switchNotes = mutableListOf<String>()
         private val tools = PhoneTools.create(DefaultSensitivityClassifier(), PhoneToolConfig(settleMillis = 50, stableMillis = 50, extraReads = 1, launchExtraMillis = 50)) +
             MemoryTools.create(memories)
         private val runtime = DefaultSessionRuntime(
             scope = scope,
             bots = bots, sessions = sessions, messages = messages,
-            settings = FakeSettings(mutableMapOf(ProviderKind.OPENAI_COMPATIBLE to config())),
+            settings = FakeSettings(
+                mutableMapOf(ProviderKind.OPENAI_COMPATIBLE to config()),
+                fallbackRoutes = listOfNotNull(fallbackModel?.let { com.konglong.kbot.core.settings.ModelRoute(ProviderKind.OPENAI_COMPATIBLE, it) }),
+            ),
             providers = DefaultModelProviderFactory(),
             agent = DefaultAgentRunner(),
             tools = ToolRegistry(tools),
@@ -146,12 +172,16 @@ class LiveModelTest {
         )
 
         init {
-            runBlocking { bots.upsert(testBot(groups = groups, provider = ProviderKind.OPENAI_COMPATIBLE)) }
+            runBlocking {
+                val bot = testBot(groups = groups, provider = ProviderKind.OPENAI_COMPATIBLE)
+                bots.upsert(bot.copy(model = bot.model.copy(model = primaryModel)))
+            }
             scope.launch {
                 bus.events.collect { e ->
                     when (e) {
                         is KbotEvent.ToolStarted -> synchronized(toolLog) { toolLog += "→ ${e.summary}" }
                         is KbotEvent.ToolFinished -> synchronized(toolLog) { toolLog += "  ${if (e.ok) "成功" else "失败"}：${e.summary.take(80)}" }
+                        is KbotEvent.Progress -> if ("暂时不可用" in e.note) synchronized(switchNotes) { switchNotes += e.note.take(120) }
                         else -> Unit
                     }
                 }
