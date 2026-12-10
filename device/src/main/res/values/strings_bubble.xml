@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bubble_a11y_ball">kbot 悬浮球，点开查看任务</string>
+    <string name="bubble_panel_title">kbot 任务</string>
+    <string name="bubble_panel_count">%1$d 个进行中</string>
+    <string name="bubble_collapse">收起</string>
+    <string name="bubble_empty">还没有任务，在下面说一句话试试</string>
+    <string name="bubble_stop">停止</string>
+    <string name="bubble_stop_all">全部停止</string>
+    <string name="bubble_approve">同意</string>
+    <string name="bubble_deny">拒绝</string>
+    <string name="bubble_confirm_lost">确认请求没有收到，点开处理</string>
+    <string name="bubble_state_running">进行中</string>
+    <string name="bubble_state_awaiting">等你确认</string>
+    <string name="bubble_state_completed">已完成</string>
+    <string name="bubble_state_failed">失败</string>
+    <string name="bubble_state_idle">已停下</string>
+    <string name="bubble_queued">排队等屏中</string>
+    <string name="bubble_step">第 %1$d/%2$d 步</string>
+    <string name="bubble_step_note">第 %1$d/%2$d 步 · %3$s</string>
+    <string name="bubble_preparing">准备中</string>
+    <string name="bubble_caption_awaiting">%1$s · 等你确认</string>
+    <string name="bubble_caption_more">%1$s 等 %2$d 个任务</string>
+    <string name="bubble_unknown_bot">bot</string>
+    <string name="bubble_target_continue">接着聊：%1$s · %2$s</string>
+    <string name="bubble_target_new">新对话：%1$s</string>
+    <string name="bubble_target_none">没有可用的 bot</string>
+    <string name="bubble_input_hint">对 bot 说一句话</string>
+    <string name="bubble_send">发送</string>
+    <string name="bubble_send_busy">这个对话正在忙，等它做完或先停止</string>
+    <string name="bubble_send_failed">没发出去，再试一次</string>
+
+    <string name="bubble_toggle_title">常驻悬浮球</string>
+    <string name="bubble_toggle_body">在任何界面上显示一个可拖动的小球，显示几个任务在跑，点开能停止、同意或拒绝、对 bot 说一句话。开启后会代替上面的悬浮进度条。</string>
+    <string name="bubble_toggle_need_a11y">需要先开启无障碍服务，小球才会出现。</string>
+</resources>
