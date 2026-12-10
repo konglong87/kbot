@@ -8,6 +8,7 @@ import com.konglong.kbot.core.shell.ShellAccess
 import com.konglong.kbot.shell.adb.ShellController
 import com.konglong.kbot.shell.display.HostClient
 import com.konglong.kbot.shell.pairing.PairingCoordinator
+import com.konglong.kbot.shell.restore.WifiDebugRestorer
 import com.konglong.kbot.shell.display.ShellInputActuator
 import com.konglong.kbot.shell.display.ShellScreenCapturer
 import com.konglong.kbot.shell.display.ShellVirtualDisplays
@@ -26,6 +27,9 @@ class ShellModule(context: Context, private val scope: CoroutineScope) {
 
     internal val pairing = PairingCoordinator(appContext, controller, scope)
 
+    /** 无线调试被系统关掉后自动重新打开（配对页能看状态、能关）。 */
+    internal val autoRestore = WifiDebugRestorer(appContext, controller, scope)
+
     private val hostClient = HostClient(appContext, controller)
     private val displays = ShellVirtualDisplays(controller, hostClient)
 
@@ -41,6 +45,7 @@ class ShellModule(context: Context, private val scope: CoroutineScope) {
     fun start() {
         current = this
         controller.start()
+        autoRestore.start()
     }
 
     internal companion object {
