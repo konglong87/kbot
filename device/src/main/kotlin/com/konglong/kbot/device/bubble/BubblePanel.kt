@@ -48,6 +48,7 @@ internal class BubblePanel(
 ) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private val list = LinearLayout(context).apply { orientation = VERTICAL }
+    private val scroll = CappedScrollView(context)
     private val countText = label(13f, SECONDARY)
     private val targetChip = label(12f, ACCENT)
     private val edit = EditText(context)
@@ -76,7 +77,7 @@ internal class BubblePanel(
         })
         addView(header)
 
-        val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
+        scroll.isVerticalScrollBarEnabled = false
         scroll.addView(list)
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
 
@@ -121,6 +122,11 @@ internal class BubblePanel(
         sendButton.setOnClickListener { submit() }
         addView(notice)
         notice.visibility = GONE
+    }
+
+    /** 列表区最高多少像素，超过就在里面滚动，免得面板长到盖住大半个屏幕。 */
+    fun setListMaxHeight(px: Int) {
+        scroll.maxHeightPx = px
     }
 
     /** 面板收起时清掉输入框焦点和提示。 */
@@ -314,5 +320,21 @@ internal class BubblePanel(
         val AMBER = Color.rgb(0xFF, 0xC8, 0x57)
         val SECONDARY = Color.rgb(0xB8, 0xBC, 0xC8)
         val bitmaps = LruCache<String, android.graphics.Bitmap>(16)
+    }
+}
+
+/** 高度有上限的 ScrollView：内容矮时包住内容，高了就封顶、里面滚动。 */
+internal class CappedScrollView(context: Context) : ScrollView(context) {
+    var maxHeightPx = Int.MAX_VALUE
+        set(value) {
+            if (field != value) {
+                field = value
+                requestLayout()
+            }
+        }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val cap = minOf(maxHeightPx, MeasureSpec.getSize(heightMeasureSpec).takeIf { it > 0 } ?: Int.MAX_VALUE)
+        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST))
     }
 }
