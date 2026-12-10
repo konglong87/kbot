@@ -11,11 +11,11 @@ import com.konglong.kbot.data.encodeToolGroups
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         MIGRATION_1_2_SQL.forEach { db.execSQL(it) }
-        // 老用户的默认管家也打开记忆和技能；用户自己改过工具开关的不动
+        // 老用户的默认管家也打开记忆、技能和定时任务；用户自己改过工具开关的不动
         db.execSQL(
             "UPDATE `bots` SET `tool_groups` = ?, `skill_ids` = ? WHERE `id` = ? AND `tool_groups` = 'phone'",
             arrayOf<Any>(
-                encodeToolGroups(setOf(ToolGroups.PHONE, ToolGroups.MEMORY, ToolGroups.SKILLS)),
+                encodeToolGroups(setOf(ToolGroups.PHONE, ToolGroups.MEMORY, ToolGroups.SKILLS, ToolGroups.SCHEDULE)),
                 encodeToolGroups(BuiltinSkills.PHONE_BUTLER_SKILL_IDS),
                 DefaultBots.PHONE_BUTLER_ID,
             ),

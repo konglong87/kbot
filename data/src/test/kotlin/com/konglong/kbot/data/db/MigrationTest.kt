@@ -38,7 +38,7 @@ class MigrationTest {
     }
 
     @Test
-    fun `老用户的默认管家升级后打开记忆和技能，改过开关的不动`() {
+    fun `老用户的默认管家升级后打开记忆、技能和定时任务，改过开关的不动`() {
         helper.createDatabase(DB, 1).apply {
             execSQL("INSERT INTO bots (id, name, avatar_json, persona, tone, greeting, provider, model, tool_groups, created_at, updated_at) VALUES ('default-phone-butler', '小满', '{}', 'p', 't', 'g', 'ANTHROPIC', NULL, 'phone', 1, 1)")
             execSQL("INSERT INTO bots (id, name, avatar_json, persona, tone, greeting, provider, model, tool_groups, created_at, updated_at) VALUES ('mine', '我的', '{}', 'p', 't', 'g', 'ANTHROPIC', NULL, 'phone', 1, 1)")
@@ -47,7 +47,7 @@ class MigrationTest {
         val db = helper.runMigrationsAndValidate(DB, 2, true, MIGRATION_1_2)
         db.query("SELECT tool_groups, skill_ids FROM bots WHERE id = 'default-phone-butler'").use { c ->
             c.moveToFirst()
-            assertEquals("memory,phone,skills", c.getString(0))
+            assertEquals("memory,phone,schedule,skills", c.getString(0))
             assertEquals("builtin-battery-check,builtin-free-storage,builtin-steady-steps", c.getString(1))
         }
         db.query("SELECT tool_groups FROM bots WHERE id = 'mine'").use { c -> c.moveToFirst(); assertEquals("phone", c.getString(0)) }

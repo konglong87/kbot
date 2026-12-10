@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="automations_title">定时任务</string>
+    <string name="automations_new">新建任务</string>
+    <string name="automations_empty">还没有定时任务。\n到点、收到某个通知、或某个任务跑完时，让 bot 自己去办事，办完来找你。</string>
+    <string name="automations_next_run">下次：%1$s</string>
+    <string name="automations_waiting">等待触发</string>
+    <string name="automations_disabled">已停用</string>
+    <string name="automations_last_run">上次运行：%1$s</string>
+    <string name="automations_bot_gone">（bot 已删除）</string>
+    <string name="automations_menu_run_now">现在试一下</string>
+    <string name="automations_menu_edit">编辑</string>
+    <string name="automations_menu_delete">删除</string>
+    <string name="automations_delete_title">删除这个任务？</string>
+    <string name="automations_delete_text">「%1$s」会被删除，已经跑过的对话不受影响。</string>
+    <string name="automations_run_now_started">已经让它开始办了，结果会通知你</string>
+    <string name="automations_run_now_failed">没能开始，可能这个 bot 已经不在了</string>
+    <string name="automations_enable_failed">这个时间已经过去了，请编辑任务重新选一个时间</string>
+
+    <string name="automations_perm_notify_title">还没有通知权限</string>
+    <string name="automations_perm_notify_desc">没有它，任务办完了或在等你确认时，bot 没法来找你。</string>
+    <string name="automations_perm_exact_title">没有精确闹钟权限</string>
+    <string name="automations_perm_exact_desc">现在到点后可能晚几分钟才执行。开启后才会准时。</string>
+    <string name="automations_perm_listener_title">还没有开通知使用权</string>
+    <string name="automations_perm_listener_desc">有任务设成「收到通知时」，需要在系统设置里允许 kbot 读取通知。只会对比你设定的应用和关键词，其余通知不读也不存。如果系统提示「受限制的设置」，先到应用信息页右上角允许受限制的设置。</string>
+    <string name="automations_perm_go">去开启</string>
+
+    <string name="automation_edit_title_new">新建任务</string>
+    <string name="automation_edit_title_edit">编辑任务</string>
+    <string name="automation_edit_bot">让谁来做</string>
+    <string name="automation_edit_title_label">任务名（可不填）</string>
+    <string name="automation_edit_prompt_label">要做的事</string>
+    <string name="automation_edit_prompt_hint">例如：打开设置，点「显示」；或者：提醒我喝水</string>
+    <string name="automation_edit_when">什么时候做</string>
+    <string name="automation_edit_screen">在哪块屏上操作手机</string>
+    <string name="automation_edit_screen_virtual">后台虚拟屏</string>
+    <string name="automation_edit_screen_main">主屏</string>
+    <string name="automation_edit_screen_virtual_desc">不打扰你正在看的屏幕，需要先完成无线调试配对。</string>
+    <string name="automation_edit_screen_main_desc">直接在你眼前的屏幕上操作，手机要亮着、没有锁屏。</string>
+    <string name="automation_edit_enabled">启用</string>
+    <string name="automation_edit_date">日期</string>
+    <string name="automation_edit_time">时间</string>
+    <string name="automation_edit_weekdays">星期几</string>
+    <string name="automation_edit_interval_label">间隔（分钟）</string>
+    <string name="automation_edit_interval_preset">%1$s</string>
+    <string name="automation_edit_interval_note">不少于 15 分钟，系统对太频繁的唤醒不保证准时。</string>
+    <string name="automation_edit_notify_app">哪个应用的通知</string>
+    <string name="automation_edit_notify_any">任意应用</string>
+    <string name="automation_edit_pick_app">选择应用</string>
+    <string name="automation_edit_pick_app_search">搜索应用</string>
+    <string name="automation_edit_keyword_label">内容里含有（可不填）</string>
+    <string name="automation_edit_keyword_hint">多个词用空格隔开，含有任意一个就算</string>
+    <string name="automation_edit_watch">等哪个任务跑完</string>
+    <string name="automation_edit_watch_any">这个 bot 的任意任务</string>
+    <string name="automation_edit_watch_note">自动任务自己产生的对话跑完不会再触发它自己，接力最多 3 层。</string>
+    <string name="automation_edit_save">保存</string>
+    <string name="automation_edit_not_found">这个任务不存在了</string>
+
+    <string name="trigger_kind_once">一次</string>
+    <string name="trigger_kind_daily">每天</string>
+    <string name="trigger_kind_weekly">每周</string>
+    <string name="trigger_kind_interval">间隔</string>
+    <string name="trigger_kind_notification">收到通知</string>
+    <string name="trigger_kind_session_finished">任务跑完</string>
+
+    <string name="weekday_1">周一</string>
+    <string name="weekday_2">周二</string>
+    <string name="weekday_3">周三</string>
+    <string name="weekday_4">周四</string>
+    <string name="weekday_5">周五</string>
+    <string name="weekday_6">周六</string>
+    <string name="weekday_7">周日</string>
+</resources>
