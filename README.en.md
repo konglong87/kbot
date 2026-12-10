@@ -1,0 +1,59 @@
+<div align="center">
+
+# kbot
+
+**A crew of hands-on bots living on your phone.** They chat with you — and get things done on your phone.
+
+<img src="docs/badges/version.svg" alt="version 0.2.0"> <img src="docs/badges/android.svg" alt="Android 11+"> <img src="docs/badges/kotlin.svg" alt="Kotlin 2.1"> <img src="docs/badges/compose.svg" alt="Jetpack Compose"> <img src="docs/badges/models.svg" alt="Claude · OpenAI-compatible"> <img src="docs/badges/tests.svg" alt="600+ tests">
+
+[中文](README.md) · English
+
+<img src="docs/screenshots/01-home.png" width="200"> <img src="docs/screenshots/02-chat-running.png" width="200"> <img src="docs/screenshots/03-main-screen.png" width="200"> <img src="docs/screenshots/04-virtual-result.png" width="200">
+
+</div>
+
+## What it does
+
+- 🎭 **Bots with personalities** — name, avatar, persona and tone are all yours to shape; ships with a phone butler, a sharp-tongued editor and a late-night octopus.
+- 🧵 **Parallel tasks** — every conversation is its own session with a state; pin, archive, search.
+- 📱 **Operates your phone** — reads the screen, taps, types, swipes, opens apps; asks before paying, sending messages and the like.
+- 🪟 **Background virtual screen** — a bot works on an invisible display while you keep using your phone.
+- 🧠 **Memory & skills** — remembers your preferences; follows reusable how-tos you attach.
+- ⏰ **Reaches out first** — runs on a schedule, on a matching notification or when another task finishes, then notifies you.
+- 🫧 **Floating bubble & task board** — check progress, stop, confirm, or say something to a bot from anywhere.
+- 🎙️ **Voice mode** — hands-free, full-screen conversation.
+- 💻 **Remote control** — drive it from a browser on the same Wi‑Fi.
+- 🔀 **Two providers with fallback** — Claude and OpenAI-compatible APIs; switches to a backup model when the primary fails.
+
+## Screenshots
+
+| My bots | Character card | Attach skills | Memory |
+|:-:|:-:|:-:|:-:|
+| <img src="docs/screenshots/06-bots.png" width="180"> | <img src="docs/screenshots/07-character-card.png" width="180"> | <img src="docs/screenshots/08-card-skills.png" width="180"> | <img src="docs/screenshots/09-memory.png" width="180"> |
+| **Skills** | **Scheduled tasks** | **Done notification** | **Inside the virtual screen** |
+| <img src="docs/screenshots/10-skills.png" width="180"> | <img src="docs/screenshots/11-automations.png" width="180"> | <img src="docs/screenshots/12-notification.png" width="180"> | <img src="docs/screenshots/05-virtual-display.png" width="180"> |
+| **Task board** | **Floating bubble** | **Voice mode** | **Remote control** |
+| <img src="docs/screenshots/13-dashboard.png" width="180"> | <img src="docs/screenshots/14-bubble.png" width="180"> | <img src="docs/screenshots/15-voice.png" width="180"> | <img src="docs/screenshots/16-remote.png" width="180"> |
+
+<sub>Screenshots from an Android 14 emulator using the built-in demo model. The UI is in Chinese.</sub>
+
+## Quick start
+
+1. Download `kbot-0.2.0.apk` from [Releases](../../releases) and install it (Android 11+).
+2. In Settings, add an API key for one provider (or start with the demo model), then enable the phone-control permissions.
+3. Start a conversation and ask 小满: 「打开设置，点「显示」，把「深色主题」打开」 (open Settings, tap Display, turn Dark theme on).
+
+Virtual screen, remote control and fallback models: see **[Install & set up](docs/guide.en.md)**.
+
+## Docs
+
+- [Install & set up · FAQ](docs/guide.en.md)
+- [Technical notes](docs/technical.en.md) · [Architecture (Chinese)](ARCHITECTURE.md) · [Remote protocol (Chinese)](remote/README.md)
+
+## Roadmap
+
+Next up: a Feishu bot entry point and real-device tuning.
+
+---
+
+Your keys stay encrypted on your phone — never uploaded, never logged.

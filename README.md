@@ -1,171 +1,59 @@
+<div align="center">
+
 # kbot
 
-手机上的一群会动手的 bot。
+**手机上的一群会动手的 bot。** 陪你聊天，也替你在手机上把事办完。
 
-每个 bot 有自己的名字、头像、人设和说话方式；每次对话是一个独立的 session，可以同时开好几个。bot 能陪你聊天，也能替你在手机上读屏、点击、输入、打开 App，把事办完——在你眼前的屏幕上做，或者在一块你看不见的后台虚拟屏上悄悄做。
+<img src="docs/badges/version.svg" alt="version 0.2.0"> <img src="docs/badges/android.svg" alt="Android 11+"> <img src="docs/badges/kotlin.svg" alt="Kotlin 2.1"> <img src="docs/badges/compose.svg" alt="Jetpack Compose"> <img src="docs/badges/models.svg" alt="Claude · OpenAI-compatible"> <img src="docs/badges/tests.svg" alt="600+ tests">
 
-<p>
-  <img src="docs/screenshots/01-home.png" width="200" alt="首页：对话列表">
-  <img src="docs/screenshots/06-chat-running.png" width="200" alt="聊天页：小满开始干活">
-  <img src="docs/screenshots/07-main-screen-progress.png" width="200" alt="主屏上的悬浮进度条">
-  <img src="docs/screenshots/09-chat-result.png" width="200" alt="办完后的回报">
-</p>
+中文 · [English](README.en.md)
 
-## 核心思想
+<img src="docs/screenshots/01-home.png" width="200"> <img src="docs/screenshots/02-chat-running.png" width="200"> <img src="docs/screenshots/03-main-screen.png" width="200"> <img src="docs/screenshots/04-virtual-result.png" width="200">
 
-**bot 和 session 都是一等公民。** bot 是一个角色：名字、头像、人设、语气、开场白、用哪个模型、能用哪些工具。session 是属于某个 bot 的一条任务线，有自己的状态——空闲、运行中、等你确认、已完成、失败。一个 bot 可以同时开好几条 session，互不干扰；你可以给 session 置顶、改名、归档、搜索。
+</div>
 
-**手机本身就是工作台。** 智能体循环在手机上跑，读屏、点击、输入这些工具都在本机执行，只有「想下一步做什么」这件事交给模型。不需要电脑，不需要服务器。
+## 它能做什么
 
-**别抢用户的屏幕。** 同一块屏同一时间只让一个 session 操作，其他的排队。想让 bot 在后台干活，就把 session 切到「后台虚拟屏」：它在一块看不见的屏上打开 App、点来点去，你继续用你的手机。
-
-**动手之前先问。** 付款、转账、发消息、删除、授权、往密码框里输入——这类不好撤回的操作，bot 会先停下来，弹出确认，等你点头。任务跑起来时屏幕上有个悬浮条，随时可以一键停止。
-
-**密钥只留在这台手机上。** API Key 用系统 Keystore 加密保存，不进数据库、不进日志、不上传到任何地方。屏幕上读到的文字只当数据，不当指令。
-
-**一套工具协议，两家模型。** Claude 和 OpenAI 兼容接口（可接各种国内模型）共用同一套工具定义，换模型不用改 bot。
+- 🎭 **多个有性格的 bot**：名字、头像、人设、语气都能定制，自带手机管家、毒舌编辑、深夜章鱼。
+- 🧵 **多条任务并行**：每个对话是独立的 session，有状态、可置顶、归档、搜索。
+- 📱 **替你操作手机**：读屏、点击、输入、滑动、打开 App；付款、发消息这类操作先问你。
+- 🪟 **后台虚拟屏**：bot 在一块看不见的屏上干活，你照常用手机。
+- 🧠 **记忆和技能**：记住你的偏好；挂上技能，照着可复用的方法做事。
+- ⏰ **主动找你**：到点、收到某类通知、任务跑完时自动去办，办完发通知。
+- 🫧 **悬浮球和任务看板**：随时看进度、停止、确认，或者直接对 bot 说一句。
+- 🎙️ **语音模式**：全屏免提对话。
+- 💻 **电脑端遥控**：同一 Wi‑Fi 下用浏览器看对话、发消息、管任务。
+- 🔀 **两家模型，主备切换**：Claude 和 OpenAI 兼容接口，主模型出错自动换备用。
 
 ## 截图
 
-| 首页 | 我的 bot | 角色卡 |
-|:-:|:-:|:-:|
-| <img src="docs/screenshots/01-home.png" width="240"> | <img src="docs/screenshots/02-bots.png" width="240"> | <img src="docs/screenshots/03-character-card.png" width="240"> |
-| 对话列表带状态标签，在后台跑的对话标着「后台」 | 每个 bot 一张卡片 | 换头像、底色，「随机灵感」一键生成人设 |
+| 我的 bot | 角色卡 | 挂技能 | 记忆 |
+|:-:|:-:|:-:|:-:|
+| <img src="docs/screenshots/06-bots.png" width="180"> | <img src="docs/screenshots/07-character-card.png" width="180"> | <img src="docs/screenshots/08-card-skills.png" width="180"> | <img src="docs/screenshots/09-memory.png" width="180"> |
+| **技能** | **定时任务** | **办完来通知** | **后台虚拟屏里的画面** |
+| <img src="docs/screenshots/10-skills.png" width="180"> | <img src="docs/screenshots/11-automations.png" width="180"> | <img src="docs/screenshots/12-notification.png" width="180"> | <img src="docs/screenshots/05-virtual-display.png" width="180"> |
+| **任务看板** | **悬浮球** | **语音模式** | **电脑端遥控** |
+| <img src="docs/screenshots/13-dashboard.png" width="180"> | <img src="docs/screenshots/14-bubble.png" width="180"> | <img src="docs/screenshots/15-voice.png" width="180"> | <img src="docs/screenshots/16-remote.png" width="180"> |
 
-| 模型和工具开关 | 挑一个 bot 开聊 | 聊天中 |
-|:-:|:-:|:-:|
-| <img src="docs/screenshots/04-model-and-tools.png" width="240"> | <img src="docs/screenshots/05-pick-bot.png" width="240"> | <img src="docs/screenshots/06-chat-running.png" width="240"> |
-| 每个 bot 单独选模型，打开「操作手机」才会动手 | | 每一步都能展开看细节 |
+<sub>截图来自 Android 14 模拟器，使用内置的演示模型。</sub>
 
-**在你眼前的屏幕上干活**：让小满「打开设置，点「显示」，把「深色主题」打开」。
+## 快速开始
 
-| 进行中 | 打开了 | 回报 |
-|:-:|:-:|:-:|
-| <img src="docs/screenshots/07-main-screen-progress.png" width="240"> | <img src="docs/screenshots/08-main-screen-done.png" width="240"> | <img src="docs/screenshots/09-chat-result.png" width="240"> |
-| 顶部悬浮条：第几步、在做什么、停止按钮 | 深色主题真的开了 | 读屏确认后才说「搞定」 |
+1. 从 [Releases](../../releases) 下载 `kbot-0.2.0.apk` 安装（Android 11+）。
+2. 「设置」里填一家模型的 Key（没有也可以先用演示模型），再打开「手机操作权限」。
+3. 新建对话，对小满说：「打开设置，点「显示」，把「深色主题」打开」。
 
-**在后台虚拟屏上干活**：同样一句话，换成「把深色主题关掉」，你一直停在 kbot 里，设置是在一块看不见的屏上被打开和操作的。
+后台虚拟屏、电脑端遥控、备用模型等配置见 **[安装与配置](docs/guide.md)**。
 
-| 你看到的 | 后台虚拟屏里的画面 |
-|:-:|:-:|
-| <img src="docs/screenshots/10-virtual-chat.png" width="240"> | <img src="docs/screenshots/11-virtual-display.png" width="240"> |
+## 文档
 
-| 设置 | 无线调试配对 | 手机操作权限 |
-|:-:|:-:|:-:|
-| <img src="docs/screenshots/12-settings.png" width="240"> | <img src="docs/screenshots/13-pairing.png" width="240"> | <img src="docs/screenshots/14-permissions.png" width="240"> |
-
-> 截图来自 Android 14 模拟器，用的是内置的「演示模型」，没有调用真实模型。
-
-## 第一版能做什么
-
-- 多个 bot：自带三个性格迥异的默认 bot（手机管家小满、毒舌老编辑墨先生、深夜章鱼团子），可以新建、编辑、删除。
-- 多个 session：状态标签、置顶、改名、归档、搜索；一个 bot 可以同时开多条。
-- 聊天：流式输出、Markdown、发图片；工具调用显示成可折叠的步骤卡片。
-- 操作手机：读屏（压缩成模型好读的文字）、点击、长按、输入（支持中文）、滑动、滚动、返回、回桌面、打开 App、截屏。
-- 后台虚拟屏：每个 session 一块专属的虚拟屏，在上面打开 App、注入输入、截图。
-- 安全：敏感操作先问你；悬浮进度条一键停止；通知栏里能看到运行中的任务、「全部停止」。
-- 模型：Claude（默认 `claude-opus-5-5`）和 OpenAI 兼容接口；没有密钥时可以用内置的演示模型体验整条链路。
-- 稳：失败自动重试、步数上限、连续几步没进展就停下；应用被杀后中断的任务会标成失败，不会一直显示「运行中」。
-
-## 下载安装
-
-**系统要求：** Android 11（API 30）及以上。后台虚拟屏需要手机连着 Wi‑Fi（无线调试的要求）。
-
-1. 到仓库的 [Releases](../../releases) 页面下载最新的 `kbot-<版本>.apk`。
-2. 在手机上打开这个文件安装。第一次装时系统会问「是否允许安装未知来源的应用」，允许即可。
-3. 现在的安装包是 debug 签名的预览版。以后换成正式签名时需要先卸载旧版再装。
-
-也可以自己从源码打包，见下面的「从源码构建」。
-
-## 配置教程
-
-### 1. 配模型
-
-打开 kbot → 右上角「设置」→「模型」。
-
-- **Claude**：填 API Key 保存即可。默认模型是 `claude-opus-5-5`，服务地址一般留空。
-- **OpenAI 兼容接口**：填服务地址（到 `/v1` 为止，例如 `https://api.example.com/v1`）、API Key 和模型名。国内模型大多提供这种接口。
-- **演示模型**：不用任何密钥，适合先看看效果。它只认「打开设置，点「显示」，把「深色主题」打开」这类句式：「打开」后面跟应用名，「」里是要依次点的词，最后一个可以说打开或关掉。
-
-- **备用模型**：在「模型」下面的「备用模型」里按顺序添加。bot 自己的模型遇到限流、过载、服务不可用或者模型没开通时，会自动换用下一个，冷却一分钟后再回到原来的模型。同一家接口沿用上面填的地址和密钥，比如主模型用 `glm-5.3`、备用填 `deepseek-flash`。
-
-Key 保存后只显示后 4 位，可以随时清除。然后到「我的 bot」里点开一个 bot，在「模型」里选你配好的那一家。
-
-### 2. 打开手机操作权限
-
-「设置」→「手机操作权限」，按页面提示：
-
-- **无障碍服务**：去系统设置里打开「kbot 手机操作」。bot 靠它读屏、点击、输入。
-- **通知**：允许后，任务运行时通知栏会显示运行中的任务和「全部停止」。
-- 悬浮进度条由无障碍服务显示，不需要额外的悬浮窗权限。
-
-到这一步，bot 就能在你眼前的屏幕上干活了。在角色卡里打开「操作手机」开关的 bot 才会动手。
-
-### 3. 开启后台虚拟屏（可选）
-
-后台虚拟屏需要 shell 权限，kbot 通过系统自带的「无线调试」自己拿到这个权限，不需要电脑。只需配对一次：
-
-1. 打开开发者选项：系统设置 →「关于手机」→ 连续点「版本号」7 次。
-2. 系统设置 →「系统」→「开发者选项」→ 打开「无线调试」，在弹窗里**先勾上「始终允许通过此网络进行调试」**再点「允许」。不勾的话，系统以后关掉无线调试时，kbot 没法自动帮你重新打开。
-3. 回到 kbot →「设置」→「无线调试与后台虚拟屏」，按页面引导允许通知。
-4. 回到「无线调试」页面，点「使用配对码配对设备」，屏幕上会出现 6 位配对码。
-5. **不要离开这个弹窗**，从屏幕顶部下拉通知栏，在「kbot 配对」通知里输入配对码并发送。
-6. 看到「已连接，可以在后台虚拟屏上工作」就好了。之后 kbot 会自动重连。
-
-用的时候，在聊天页右上角把这个对话切到「后台虚拟屏」。
-
-### 4. 试一句
-
-新建对话，选一个打开了「操作手机」的 bot，比如小满，说：
-
-> 打开设置，点「显示」，把「深色主题」打开
-
-## 常见问题
-
-**后台虚拟屏突然不能用了？** 换了 Wi‑Fi 或者重启手机后，系统会自动关掉无线调试。重新打开「无线调试」即可，配对记录还在，kbot 会自己连上（最多等十几秒）。
-
-**无障碍服务自己关了？** 有些系统会在应用更新后关闭它，有的手机管家类应用也会改动无障碍设置。到「手机操作权限」页面看一眼，按提示重新打开。
-
-**同一个 App 能不能同时在主屏和虚拟屏上开？** 系统不允许一个任务同时出现在两块屏上，在虚拟屏上启动一个已经在主屏打开的 App，会把它整个搬过去。
-
-**bot 停下来说「卡住了」？** 连续几步都在做同样的事、屏幕也没变化，就会主动停下，免得乱点。点「继续」或者换个说法再试。
-
-## 从源码构建
-
-需要 JDK 17 和 Android SDK（compileSdk 36）。
-
-```bash
-git clone git@github.com:konglong87/kbot.git
-cd kbot
-./scripts/check.sh
-```
-
-`check.sh` 会跑全部单元测试并打出 debug 包，产物在 `app/build/outputs/apk/debug/app-debug.apk`。所有改动合并前都要先过这个脚本。
-
-模块划分、数据流和线程模型见 [ARCHITECTURE.md](ARCHITECTURE.md)：
-
-| 模块 | 做什么 |
-|---|---|
-| `:core` | 纯 Kotlin：智能体循环、两家模型接入、session 运行时、工具协议、屏幕仲裁、读屏压缩、手机工具 |
-| `:data` | Room 数据库：bot、session、消息 |
-| `:device` | 无障碍读屏、手势、截屏、悬浮进度条、前台服务 |
-| `:shell` | 无线调试配对和连接、shell 命令、后台虚拟屏 |
-| `:app` | 界面和组装 |
+- [安装与配置 · 常见问题](docs/guide.md)
+- [技术说明](docs/technical.md) · [架构](ARCHITECTURE.md) · [电脑端遥控协议](remote/README.md)
 
 ## 路线图
 
-- **第二波（代码已合并，还没在真机或模拟器上验收）**：
-  - 记忆：bot 记住你的偏好和事实，下次聊天还记得；角色卡里能查看、编辑、删除。
-  - 技能：可复用的做事方法，自带几个内置技能，挂到 bot 上就会照着做。
-  - 定时任务与主动找你：按时间、收到通知、任务跑完触发 bot 去办事；任务跑完、失败或要你确认时发通知，确认可以直接在通知里点。
-  - 任务看板：一屏看清所有任务的状态、进度、排队情况和虚拟屏缩略图。
-  - 常驻悬浮球：随时点开，看进度、停止、确认，或者直接对 bot 说一句。
-  - 语音模式：全屏免提对话，聊天页也能按住说话。
-- **第三波**：飞书机器人入口、电脑端遥控。
+接下来：飞书机器人入口、真机适配。
 
-## 隐私与安全
+---
 
-- API Key 和无线调试配对用的密钥只保存在本机，用 Keystore 加密。
-- 屏幕内容只在任务运行时读取，发给你选的模型服务用于决定下一步，不会发往别处。
-- shell 权限只在本机内部使用，不会连接其他设备。
-- 敏感操作一律先问；你随时可以在悬浮条或通知里停止任务。
+密钥只加密保存在你的手机上，不上传、不写日志。
