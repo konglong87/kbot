@@ -75,7 +75,7 @@ class AppBubbleBridge(
     override fun openInApp(sessionId: String) {
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(EXTRA_OPEN_SESSION_ID, sessionId)
+            .putExtra(MainActivity.EXTRA_SESSION_ID, sessionId)
         runCatching { context.startActivity(intent) }
     }
 
@@ -92,8 +92,6 @@ class AppBubbleBridge(
     }
 
     companion object {
-        /** 带上它启动 MainActivity，就跳到这个 session 的聊天页。值是 session id。 */
-        const val EXTRA_OPEN_SESSION_ID = "com.konglong.kbot.extra.OPEN_SESSION_ID"
         private const val TICK_MILLIS = 60_000L
     }
 }
