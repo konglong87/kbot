@@ -19,7 +19,7 @@
     <string name="shell_step1_button">打开「关于手机」</string>
 
     <string name="shell_step2_title">② 连上 Wi‑Fi，打开「无线调试」</string>
-    <string name="shell_step2_body">设置 → 系统 → 开发者选项 → 无线调试，打开开关，并在弹窗里选「允许」。手机必须连着 Wi‑Fi（没有网络的 Wi‑Fi 也行）。</string>
+    <string name="shell_step2_body">设置 → 系统 → 开发者选项 → 无线调试，打开开关，在弹窗里先勾上「始终允许通过此网络进行调试」再点「允许」（不勾的话，系统关掉无线调试后 kbot 没法自动帮你重新打开）。手机必须连着 Wi‑Fi（没有网络的 Wi‑Fi 也行）。</string>
     <string name="shell_step2_button">打开开发者选项</string>
 
     <string name="shell_step3_title">③ 用配对码配对</string>

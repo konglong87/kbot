@@ -1,5 +1,7 @@
 package com.konglong.kbot.device.access
 
+import android.view.Display
+import android.app.ActivityOptions
 import com.konglong.kbot.device.bubble.BubbleHub
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
@@ -234,7 +236,10 @@ internal class AccessibilityActuator(
             }
             if (intent == null) return@withContext ActionOutcome(false, "没找到叫「$nameOrPackage」的应用，或它没有桌面图标。")
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            service.startActivity(intent)
+            // 明确在主屏启动：这个应用的任务如果还留在某块后台虚拟屏上，不指定的话系统会把它调到那块屏的前台，
+            // 主屏上什么都看不到。
+            val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY)
+            service.startActivity(intent, options.toBundle())
             ActionOutcome(true)
         }
 

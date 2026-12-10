@@ -172,6 +172,39 @@ class AutoRestoreEngineTest {
     }
 
     @Test
+    fun `试太多次被限住后，用户手动打开且重新连上，次数清零，下次被关能马上自动恢复`() = runTest {
+        port.granted = true
+        port.systemAccepts = false
+        val e = engine()
+        port.debugOn = false
+        repeat(4) {
+            e.poke()
+            runCurrent()
+            advanceTimeBy(1_001)
+            runCurrent()
+        }
+        assertEquals(AutoRestoreStatus.Limited, e.status.value)
+
+        // 用户在系统弹窗里勾了「始终允许」并手动打开，kbot 重新连上
+        port.systemAccepts = true
+        port.debugOn = true
+        shell.value = ShellState.Connecting("重连")
+        runCurrent()
+        shell.value = ShellState.Ready
+        runCurrent()
+
+        // 系统又把它关掉：不用等十分钟窗口，马上自动恢复
+        val before = port.enableCalls
+        port.debugOn = false
+        e.poke()
+        runCurrent()
+        advanceTimeBy(1_001)
+        runCurrent()
+        assertEquals(before + 1, port.enableCalls)
+        assertIs<AutoRestoreStatus.Restored>(e.status.value)
+    }
+
+    @Test
     fun `用户关掉这个行为：不再自动打开，并收回权限`() = runTest {
         port.granted = true
         val e = engine()

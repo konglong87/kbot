@@ -1,5 +1,6 @@
 package com.konglong.kbot.ui.voice
 
+import androidx.compose.material3.Surface
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -149,7 +150,9 @@ fun VoiceContent(
     onOpenSettings: () -> Unit,
 ) {
     val name = state.bot?.name ?: state.session?.title ?: stringResource(R.string.chat_unknown_bot)
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
+    // 用 Surface 画底，文字颜色才会跟着深浅色主题走
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.voice_back)) }
             Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
@@ -174,6 +177,7 @@ fun VoiceContent(
         }
 
         BottomArea(state, onAvatarTap, onStop, onApprove, onDeny, onRequestPermission, onOpenSettings)
+    }
     }
 }
 

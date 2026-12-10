@@ -143,6 +143,12 @@ class AutoRestoreEngine(
 
     private suspend fun evaluate() {
         val before = inputs()
+        // 无线调试开着且已经连上：说明环境好了（比如用户刚在弹窗里勾了「始终允许」），之前失败的次数清零，
+        // 免得下次被系统关掉时还卡在「试太多次」里。
+        if (before.wirelessDebugOn && before.shellReady && attempts.isNotEmpty()) {
+            attempts.clear()
+            lastFailure = null
+        }
         when (RestorePlanner.step(before, recentAttempts())) {
             RestoreStep.GRANT -> {
                 if (port.grant()) {
