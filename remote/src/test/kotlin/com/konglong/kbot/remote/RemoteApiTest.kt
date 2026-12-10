@@ -279,6 +279,8 @@ class RemoteApiTest {
         val ta = dash.running.first { it.session.id == a.id }
         assertEquals(3, ta.step); assertEquals(20, ta.maxSteps); assertEquals("点击 #5", ta.note)
         assertEquals("virtual:7", ta.display); assertTrue(ta.hasScreen)
+        val tb = dash.running.first { it.session.id == b.id }
+        assertEquals("main", tb.display, "占着主屏的任务也要标出在哪块屏")
         val tc = dash.running.first { it.session.id == c.id }
         assertEquals(1, tc.queuePosition); assertEquals("main", tc.display); assertFalse(tc.hasScreen)
         assertEquals(listOf("丁"), dash.recent.map { it.title })

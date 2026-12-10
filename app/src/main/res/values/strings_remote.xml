@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_title">电脑端遥控</string>
+    <string name="remote_back">返回</string>
+    <string name="remote_warning_title">只在可信的网络里打开</string>
+    <string name="remote_warning_body">打开后，同一个 Wi‑Fi 里知道配对码的人都能连上你的手机，看到对话并让 bot 操作手机。家里或自己的热点没问题；咖啡厅、公司访客网络、公共 Wi‑Fi 请不要打开。用完记得关。</string>
+    <string name="remote_switch">开启电脑端遥控</string>
+    <string name="remote_switch_off_desc">关闭时手机不会对外提供任何服务。</string>
+    <string name="remote_switch_on_desc">已开启，只在当前 Wi‑Fi 里可用。离开 Wi‑Fi 会自动关闭。</string>
+    <string name="remote_address">在电脑浏览器打开</string>
+    <string name="remote_copy">复制</string>
+    <string name="remote_copied">地址已复制</string>
+    <string name="remote_code">配对码</string>
+    <string name="remote_code_hint">首次连接时在网页上输入。每个配对码只能用一次，用掉后会自动换新。</string>
+    <string name="remote_refresh_code">换一个</string>
+    <string name="remote_online">现在有 %1$d 个网页连着</string>
+    <string name="remote_paired_title">已配对的电脑</string>
+    <string name="remote_paired_empty">还没有配对过的电脑。</string>
+    <string name="remote_paired_at">%1$s 配对</string>
+    <string name="remote_last_seen">最近一次 %1$s</string>
+    <string name="remote_never_seen">还没连过</string>
+    <string name="remote_revoke">移除</string>
+    <string name="remote_revoke_title">移除这台电脑？</string>
+    <string name="remote_revoke_body">「%1$s」会立刻断开，之后要再用配对码重新配对才能连接。</string>
+    <string name="remote_revoke_confirm">移除</string>
+</resources>

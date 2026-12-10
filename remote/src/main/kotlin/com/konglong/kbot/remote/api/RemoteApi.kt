@@ -210,6 +210,7 @@ class RemoteApi(
         val running = all.filter { it.state.isActive }.sortedBy { it.updatedAtMillis }.map { s ->
             val p = live.of(s.id)
             val target = rt.displayOf(s.id)
+            val held = occupancy.entries.firstOrNull { it.value.holder == s.id }?.key
             val queued = occupancy.entries.firstNotNullOfOrNull { (t, o) -> o.queue.indexOf(s.id).takeIf { it >= 0 }?.let { t to it + 1 } }
             TaskDto(
                 session = Mapping.session(s, names[s.botId]),
@@ -217,7 +218,7 @@ class RemoteApi(
                 maxSteps = p?.maxSteps ?: 0,
                 note = p?.note.orEmpty(),
                 confirmation = p?.confirmation?.takeIf { s.state == SessionState.AWAITING_CONFIRMATION }?.let(Mapping::confirmation),
-                display = (target ?: queued?.first)?.let(Mapping::targetKey),
+                display = (target ?: held ?: queued?.first)?.let(Mapping::targetKey),
                 queuePosition = queued?.second,
                 hasScreen = target is DisplayTarget.Virtual,
             )
