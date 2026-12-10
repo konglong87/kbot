@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="remote_channel_name">电脑端遥控</string>
+    <string name="remote_notification_title">电脑端遥控已开启</string>
+    <string name="remote_notification_text">在电脑浏览器打开 %1$s</string>
+    <string name="remote_notification_stop">关闭</string>
+</resources>
