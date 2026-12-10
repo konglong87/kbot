@@ -145,7 +145,7 @@ class DefaultAgentRunnerTest {
     }
 
     @Test
-    fun `可重试错误指数退避后成功，并尊重 retryAfter`() = runTest {
+    fun `可重试错误指数退避后成功，限流和过载起步更长，并尊重 retryAfter`() = runTest {
         val provider = scriptedProvider(
             failWith(ModelException.Kind.RATE_LIMIT),
             failWith(ModelException.Kind.OVERLOADED, retryAfterMillis = 5000),
@@ -155,7 +155,8 @@ class DefaultAgentRunnerTest {
         val rec = Recorder()
         val outcome = runner().run(provider, input(), rec)
         assertEquals(AgentOutcome.Finished, outcome)
-        assertEquals(listOf(1000L, 5000L, 4000L), sleeps)
+        // 限流起步 5 秒；过载第二次退避 10 秒但被上限 8 秒截住；网络错误按 1 秒起步翻倍到 4 秒
+        assertEquals(listOf(5000L, 8000L, 4000L), sleeps)
         assertEquals(listOf("终于好了"), rec.messages.map { it.text })
     }
 

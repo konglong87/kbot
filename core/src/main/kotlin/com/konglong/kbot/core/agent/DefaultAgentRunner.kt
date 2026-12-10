@@ -30,6 +30,8 @@ import kotlinx.coroutines.withContext
 class DefaultAgentRunner(
     private val baseBackoffMillis: Long = 1_000,
     private val maxBackoffMillis: Long = 30_000,
+    /** 限流、过载且服务端没说要等多久时的起步退避：这类错误一般要几十秒才恢复，1 秒起步太急。 */
+    private val busyBackoffMillis: Long = 5_000,
     /** 测试里换成立刻返回的实现。 */
     private val sleep: suspend (Long) -> Unit = { delay(it) },
     /** 发给模型的历史怎么瘦身；落库的消息不受影响。 */
@@ -128,7 +130,9 @@ class DefaultAgentRunner(
                 return callOnce(provider, request, listener)
             } catch (e: ModelException) {
                 if (!e.retryable || attempt >= maxRetries) throw e
-                val backoff = minOf(baseBackoffMillis shl minOf(attempt, 20), maxBackoffMillis)
+                val busy = e.kind == ModelException.Kind.RATE_LIMIT || e.kind == ModelException.Kind.OVERLOADED
+                val base = if (busy) maxOf(baseBackoffMillis, busyBackoffMillis) else baseBackoffMillis
+                val backoff = minOf(base shl minOf(attempt, 20), maxBackoffMillis)
                 sleep(maxOf(backoff, e.retryAfterMillis ?: 0L))
                 attempt++
             }
