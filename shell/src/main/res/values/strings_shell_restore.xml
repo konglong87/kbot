@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shell_restore_title">无线调试被系统关掉时自动打开</string>
+    <string name="shell_restore_desc">换 Wi‑Fi、重启之后，系统会自己关掉无线调试，后台虚拟屏就不能用了。打开这个开关后，kbot 会在连上 Wi‑Fi 时自动把它重新打开并重连。需要 kbot 授予自己「修改安全设置」权限，这一步在配对连上后自动完成；关掉开关时会一并收回这个权限。</string>
+
+    <string name="shell_restore_status_off">已关闭，不会自动打开无线调试</string>
+    <string name="shell_restore_status_needs_shell">等连上无线调试后自动授权</string>
+    <string name="shell_restore_status_watching">已就绪，无线调试被关掉时会自动打开</string>
+    <string name="shell_restore_status_waiting_wifi">无线调试已被关掉，等连上 Wi‑Fi 后自动打开</string>
+    <string name="shell_restore_status_restoring">正在重新打开无线调试…</string>
+    <string name="shell_restore_status_restored">已自动恢复（%1$s）</string>
+    <string name="shell_restore_status_limited">系统一直把它关掉，先不再自动尝试了。可以到开发者选项里手动打开，或检查这个 Wi‑Fi 是否被允许无线调试</string>
+    <string name="shell_restore_status_failed">没能自动恢复：%1$s</string>
+</resources>

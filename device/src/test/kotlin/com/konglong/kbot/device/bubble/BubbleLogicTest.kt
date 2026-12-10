@@ -4,7 +4,9 @@ import com.konglong.kbot.core.bot.Avatar
 import com.konglong.kbot.core.session.SessionState
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class BubbleLogicTest {
     private val avatar = Avatar.Emoji("🙂", 0xFF2196F3)
@@ -59,6 +61,114 @@ class BubbleLogicTest {
         val r = EdgeSnap.snap(left = 500, top = 300, width = 600, height = 150, screenWidth = 1080, minY = 0, maxY = 2000)
         assertEquals(DockSide.RIGHT, r.side)
         assertEquals(480, r.x)
+    }
+
+    @Test
+    fun `贴边时左右各留一道缝，躲开系统的返回手势区`() {
+        val left = EdgeSnap.snap(100, 500, 150, 150, 1080, 60, 2300, gap = 36)
+        assertEquals(EdgeSnap.Result(DockSide.LEFT, 36, 500), left)
+        val right = EdgeSnap.snap(700, 500, 150, 150, 1080, 60, 2300, gap = 36)
+        assertEquals(EdgeSnap.Result(DockSide.RIGHT, 894, 500), right)
+    }
+
+    @Test
+    fun `拖动时球被限制在屏幕里`() {
+        assertEquals(BallPoint(0, 60), EdgeSnap.clamp(-80, 10, 150, 150, 1080, 60, 2300))
+        assertEquals(BallPoint(930, 2150), EdgeSnap.clamp(2000, 9000, 150, 150, 1080, 60, 2300))
+        assertEquals(BallPoint(400, 800), EdgeSnap.clamp(400, 800, 150, 150, 1080, 60, 2300))
+    }
+
+    // ---- 拖动手势 ----
+
+    @Test
+    fun `没超过触摸阈值抬手是点击，球不动`() {
+        val d = BallDrag(slop = 24)
+        d.down(500f, 500f, 450, 480)
+        assertFalse(d.move(510f, 505f))
+        assertEquals(BallPoint(450, 480), d.position)
+        assertEquals(BallDrag.End.TAP, d.up())
+    }
+
+    @Test
+    fun `超过阈值开始拖，球跟着手指走，抬手是放下不是点击`() {
+        val d = BallDrag(slop = 24)
+        d.down(500f, 500f, 450, 480)
+        assertTrue(d.move(300f, 600f))
+        assertTrue(d.dragging)
+        assertEquals(BallPoint(250, 580), d.position)
+        // 拖回去、再往别处走，位置始终是「按下时的位置 + 手指总位移」
+        assertTrue(d.move(520f, 500f))
+        assertEquals(BallPoint(470, 480), d.position)
+        assertEquals(BallDrag.End.DROP, d.up())
+        assertFalse(d.dragging)
+    }
+
+    @Test
+    fun `一次大跳就到位，不需要中间的移动事件`() {
+        val d = BallDrag(slop = 24)
+        d.down(900f, 800f, 850, 780)
+        assertTrue(d.move(100f, 200f))
+        assertEquals(BallPoint(50, 180), d.position)
+    }
+
+    @Test
+    fun `拖到一半被系统取消（返回手势）按已拖到的位置收尾，没拖就什么都不做`() {
+        val d = BallDrag(slop = 24)
+        d.down(500f, 500f, 450, 480)
+        d.move(300f, 500f)
+        assertEquals(BallDrag.End.DROP, d.cancel())
+        assertEquals(BallDrag.End.NONE, d.up())
+
+        d.down(500f, 500f, 450, 480)
+        assertEquals(BallDrag.End.NONE, d.cancel())
+    }
+
+    @Test
+    fun `没按下就收到移动或抬起，当没发生`() {
+        val d = BallDrag(slop = 24)
+        assertFalse(d.move(10f, 10f))
+        assertEquals(BallDrag.End.NONE, d.up())
+    }
+
+    // ---- 面板让位 ----
+
+    @Test
+    fun `只有在动手的任务算忙，等确认和已结束的不算`() {
+        assertFalse(PanelPolicy.busy(listOf(session("a", SessionState.AWAITING_CONFIRMATION), session("b", SessionState.COMPLETED))))
+        assertTrue(PanelPolicy.busy(listOf(session("a", SessionState.COMPLETED), session("b", SessionState.RUNNING))))
+    }
+
+    @Test
+    fun `面板展开时任务刚开始动手就自动收起，已经在动手的不重复收`() {
+        assertTrue(PanelPolicy.shouldAutoCollapse(wasBusy = false, busy = true, expanded = true, typing = false, justSent = false))
+        assertFalse(PanelPolicy.shouldAutoCollapse(wasBusy = true, busy = true, expanded = true, typing = false, justSent = false))
+        assertFalse(PanelPolicy.shouldAutoCollapse(wasBusy = false, busy = true, expanded = false, typing = false, justSent = false))
+        assertFalse(PanelPolicy.shouldAutoCollapse(wasBusy = false, busy = false, expanded = true, typing = false, justSent = true))
+    }
+
+    @Test
+    fun `用户正在打字时别人的任务动手不打断，刚按发送就收`() {
+        assertFalse(PanelPolicy.shouldAutoCollapse(wasBusy = false, busy = true, expanded = true, typing = true, justSent = false))
+        assertTrue(PanelPolicy.shouldAutoCollapse(wasBusy = true, busy = true, expanded = true, typing = true, justSent = true))
+    }
+
+    @Test
+    fun `任务动手时面板贴顶并压矮列表`() {
+        assertTrue(PanelPolicy.atTop(true))
+        assertFalse(PanelPolicy.atTop(false))
+        assertEquals(480, PanelPolicy.listMaxHeight(2400, busy = true))
+        assertEquals(960, PanelPolicy.listMaxHeight(2400, busy = false))
+    }
+
+    @Test
+    fun `面板的屏幕范围：底部居中或顶部居中，点在里面才算盖住`() {
+        val bottom = PanelPolicy.expandedRect(1080, 2400, 900, 600, offsetY = 30, atTop = false, topInset = 80)
+        assertEquals(listOf(90, 1770, 990, 2370), bottom.toList())
+        val top = PanelPolicy.expandedRect(1080, 2400, 900, 600, offsetY = 30, atTop = true, topInset = 80)
+        assertEquals(listOf(90, 110, 990, 710), top.toList())
+        assertTrue(PanelPolicy.covers(bottom, 500, 2000))
+        assertFalse(PanelPolicy.covers(bottom, 500, 1700))
+        assertFalse(PanelPolicy.covers(bottom, 990, 2000))
     }
 
     // ---- 发送对象 ----

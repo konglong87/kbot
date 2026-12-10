@@ -19,6 +19,7 @@ import com.konglong.kbot.core.session.isActive
 import com.konglong.kbot.voice.ConfirmReply
 import com.konglong.kbot.voice.ConfirmReplyParser
 import com.konglong.kbot.voice.ListenState
+import com.konglong.kbot.voice.SpeechPolicy
 import com.konglong.kbot.voice.TapAction
 import com.konglong.kbot.voice.VoiceEngine
 import com.konglong.kbot.voice.VoiceFlow
@@ -234,10 +235,9 @@ class VoiceViewModel(
                 is KbotEvent.TextDelta -> local.update { it.copy(reply = it.reply + event.text) }
                 is KbotEvent.MessageAppended -> if (event.message.role == Role.ASSISTANT) {
                     val text = event.message.text
-                    if (text.isNotBlank()) {
-                        local.update { it.copy(reply = text) }
-                        say(text)
-                    }
+                    if (text.isNotBlank()) local.update { it.copy(reply = text) }
+                    // 带工具调用的是操作途中的旁白，只显示不念；念每一轮的最终回复
+                    SpeechPolicy.spokenText(event.message)?.let(::say)
                 }
                 is KbotEvent.Progress -> local.update { it.copy(step = event.step, maxSteps = event.maxSteps, stepNote = event.note) }
                 is KbotEvent.ToolStarted -> local.update { it.copy(stepNote = event.summary) }

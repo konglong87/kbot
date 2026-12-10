@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
  *
  * - 可重试的模型错误按指数退避重试（尊重服务端给的等待时间），超过上限或不可重试就返回 [AgentOutcome.Failed]。
  * - 步数用完、连续多步毫无变化、回复被截断、模型拒绝，都以 [AgentOutcome.Stopped] 收尾。
+ * - 发给模型的历史会先过 [ContextTrimmer]：只留最近几张截图和几份整屏读屏文字，落库的消息不变。
  * - 协程取消照常向上抛；如果取消发生在工具执行途中，会先给没做完的调用补上「已中断」的结果，
  *   保证落库的对话里每个工具调用都有对应结果，下一轮还能继续用。
  */
@@ -31,6 +32,8 @@ class DefaultAgentRunner(
     private val maxBackoffMillis: Long = 30_000,
     /** 测试里换成立刻返回的实现。 */
     private val sleep: suspend (Long) -> Unit = { delay(it) },
+    /** 发给模型的历史怎么瘦身；落库的消息不受影响。 */
+    private val trimPolicy: ContextTrimPolicy = ContextTrimPolicy(),
 ) : AgentRunner {
 
     override suspend fun run(provider: ModelProvider, input: AgentRunInput, listener: AgentListener): AgentOutcome {
@@ -61,7 +64,7 @@ class DefaultAgentRunner(
             val request = ModelRequest(
                 model = input.model,
                 system = input.systemPrompt,
-                messages = history.toList(),
+                messages = ContextTrimmer.trim(history.toList(), trimPolicy),
                 tools = specs,
                 maxTokens = limits.maxTokens,
             )

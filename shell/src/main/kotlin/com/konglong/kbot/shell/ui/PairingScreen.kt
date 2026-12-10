@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -49,6 +50,9 @@ import com.konglong.kbot.shell.R
 import com.konglong.kbot.shell.ShellModule
 import com.konglong.kbot.shell.adb.AdbEndpoint
 import com.konglong.kbot.shell.pairing.PairingCoordinator
+import com.konglong.kbot.shell.restore.AutoRestoreStatus
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.launch
 
 /** 无线调试配对流程页面。签名不要改。 */
@@ -69,6 +73,7 @@ fun PairingScreen(module: ShellModule, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             StatusCard(module, state)
+            if (state !is ShellState.NotPaired) AutoRestoreCard(module)
             if (state !is ShellState.Ready) PairingSteps(module)
         }
     }
@@ -98,6 +103,40 @@ private fun StatusCard(module: ShellModule, state: ShellState) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** 「无线调试被系统关掉后自动打开」：当前状态 + 开关。 */
+@Composable
+private fun AutoRestoreCard(module: ShellModule) {
+    val restorer = module.autoRestore
+    val enabled by restorer.settings.enabled.collectAsState()
+    val status by restorer.status.collectAsState()
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.shell_restore_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Switch(checked = enabled, onCheckedChange = { restorer.setEnabled(it) })
+            }
+            Text(
+                when (val st = status) {
+                    AutoRestoreStatus.Off -> stringResource(R.string.shell_restore_status_off)
+                    AutoRestoreStatus.NeedsShell -> stringResource(R.string.shell_restore_status_needs_shell)
+                    AutoRestoreStatus.Watching -> stringResource(R.string.shell_restore_status_watching)
+                    AutoRestoreStatus.WaitingWifi -> stringResource(R.string.shell_restore_status_waiting_wifi)
+                    AutoRestoreStatus.Restoring -> stringResource(R.string.shell_restore_status_restoring)
+                    is AutoRestoreStatus.Restored -> stringResource(
+                        R.string.shell_restore_status_restored,
+                        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(st.atMillis)),
+                    )
+                    AutoRestoreStatus.Limited -> stringResource(R.string.shell_restore_status_limited)
+                    is AutoRestoreStatus.Failed -> stringResource(R.string.shell_restore_status_failed, st.reason)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (status is AutoRestoreStatus.Failed || status == AutoRestoreStatus.Limited) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            )
+            Text(stringResource(R.string.shell_restore_desc), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

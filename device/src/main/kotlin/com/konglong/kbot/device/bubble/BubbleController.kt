@@ -11,6 +11,7 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -75,7 +76,12 @@ internal class BubbleController(private val service: AccessibilityService) : Pan
     private var pulse: Animator? = null
 
     private var expanded = false
-    private var dragging = false
+    private val drag = BallDrag(touchSlop)
+    private val dragging get() = drag.dragging
+    private var wasBusy = false
+    private var panelAtTop = false
+    private var passThrough = false
+    private var justSent = false
     private var windowFocusable = false
     private var pendingEdit: EditText? = null
     private var side = if (settings.dockRight) DockSide.RIGHT else DockSide.LEFT
@@ -89,6 +95,7 @@ internal class BubbleController(private val service: AccessibilityService) : Pan
 
     fun start() {
         service.registerComponentCallbacks(configCallbacks)
+        BubbleHub.yielder = ::yieldFor
         scope.launch {
             combine(BubbleHub.bridge, settings.enabled) { b, on -> if (on) b else null }
                 .distinctUntilChanged()
@@ -113,6 +120,7 @@ internal class BubbleController(private val service: AccessibilityService) : Pan
     }
 
     fun dispose() {
+        if (BubbleHub.yielder != null) BubbleHub.yielder = null
         runCatching { service.unregisterComponentCallbacks(configCallbacks) }
         hide()
         scope.cancel()
@@ -191,8 +199,11 @@ internal class BubbleController(private val service: AccessibilityService) : Pan
         lp = null
         ballRow = null; ball = null; caption = null; captionText = null; panel = null
         expanded = false
-        dragging = false
+        drag.cancel()
         windowFocusable = false
+        wasBusy = false
+        justSent = false
+        passThrough = false
         BubbleHub.visible.value = false
     }
 
@@ -212,6 +223,22 @@ internal class BubbleController(private val service: AccessibilityService) : Pan
     private fun onData() {
         renderBall()
         if (expanded) panel?.update(sessions, bots, statuses)
+        autoCollapseIfBusy()
+    }
+
+    /** 任务一动手就把面板收成球，别盖住它要操作的屏幕；之后用户手动展开的面板会贴到顶部、压矮（见 [expand]）。 */
+    private fun autoCollapseIfBusy() {
+        val busy = PanelPolicy.busy(sessions)
+        val collapse = PanelPolicy.shouldAutoCollapse(wasBusy, busy, expanded, typing = windowFocusable, justSent = justSent)
+        wasBusy = busy
+        if (collapse) {
+            justSent = false
+            doCollapse()
+        } else {
+            if (!busy) justSent = false
+            // 面板展开着时任务开始/结束动手，摆放跟着变（用户正在打字就不打断，等下一次）
+            if (expanded && !windowFocusable && PanelPolicy.atTop(busy) != panelAtTop) placePanel()
+        }
     }
 
     private fun renderBall() {
@@ -227,6 +254,8 @@ internal class BubbleController(private val service: AccessibilityService) : Pan
         b.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(fill) }
         val size = dp(BALL_DP)
         if (b.layoutParams?.width != size) b.layoutParams = LinearLayout.LayoutParams(size, size)
+        // 球在最边上，从它上面横着拖不能被系统的返回手势抢走
+        b.systemGestureExclusionRects = listOf(Rect(0, 0, size, size))
 
         pulse?.cancel()
         pulse = null
@@ -297,54 +326,47 @@ internal class BubbleController(private val service: AccessibilityService) : Pan
         val w = row.measuredWidth
         val h = row.measuredHeight
         val y = (settings.yFraction * screen.height()).toInt()
-        val clampedY = EdgeSnap.snap(0, y, w, h, screen.width(), ins.top, screen.height() - ins.bottom).y
-        val x = if (side == DockSide.LEFT) 0 else (screen.width() - w).coerceAtLeast(0)
-        if (params.x != x || params.y != clampedY) {
-            params.x = x
-            params.y = clampedY
-            runCatching { wm.updateViewLayout(r, params) }
+        val snapped = EdgeSnap.snap(if (side == DockSide.LEFT) 0 else screen.width(), y, w, h, screen.width(), ins.top, screen.height() - ins.bottom, dp(EDGE_GAP_DP))
+        if (params.x != snapped.x || params.y != snapped.y) {
+            params.x = snapped.x
+            params.y = snapped.y
+            pushLayout()
         }
     }
 
     private fun enableDrag(v: View) {
-        var downX = 0f
-        var downY = 0f
-        var startX = 0
-        var startY = 0
-        v.setOnTouchListener { _, e ->
+        v.setOnTouchListener { view, e ->
             val params = lp ?: return@setOnTouchListener false
-            val r = root ?: return@setOnTouchListener false
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    downX = e.rawX; downY = e.rawY
-                    startX = params.x; startY = params.y
-                    dragging = false
+                    // 球在屏幕上的位置 = 窗口位置 + 球在窗口里的偏移（说明条在左边时偏移不为 0）
+                    drag.down(e.rawX, e.rawY, params.x + view.left, params.y + view.top)
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - downX
-                    val dy = e.rawY - downY
-                    if (!dragging && (dx * dx + dy * dy) > touchSlop * touchSlop) {
-                        dragging = true
-                        // 拖的时候收起说明条；球在窗口里的位置会变，起点换成球自己的左边
-                        startX = params.x + (ball?.left ?: 0)
-                        caption?.visibility = View.GONE
-                        pulse?.cancel()
-                        ball?.alpha = 1f
-                    }
-                    if (dragging) {
-                        params.x = startX + dx.toInt()
-                        params.y = startY + dy.toInt()
-                        runCatching { wm.updateViewLayout(r, params) }
+                    val wasDragging = drag.dragging
+                    if (drag.move(e.rawX, e.rawY)) {
+                        if (!wasDragging) {
+                            // 开始拖：收起说明条，窗口缩成球那么大，窗口左上角就是球的左上角
+                            caption?.visibility = View.GONE
+                            pulse?.cancel()
+                            ball?.alpha = 1f
+                        }
+                        moveBallTo(drag.position)
                     }
                     true
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (dragging) {
-                        finishDrag(params)
-                    } else if (e.actionMasked == MotionEvent.ACTION_UP) {
-                        expand()
+                MotionEvent.ACTION_UP -> {
+                    when (drag.up()) {
+                        BallDrag.End.DROP -> finishDrag()
+                        BallDrag.End.TAP -> expand()
+                        BallDrag.End.NONE -> Unit
                     }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    if (drag.cancel() == BallDrag.End.DROP) finishDrag()
                     true
                 }
                 else -> true
@@ -352,19 +374,40 @@ internal class BubbleController(private val service: AccessibilityService) : Pan
         }
     }
 
-    private fun finishDrag(params: WindowManager.LayoutParams) {
+    private fun moveBallTo(target: BallPoint) {
+        val params = lp ?: return
         val screen = screenBounds()
         val ins = systemInsets()
         val size = dp(BALL_DP)
-        val snapped = EdgeSnap.snap(params.x, params.y, size, size, screen.width(), ins.top, screen.height() - ins.bottom)
+        val p = EdgeSnap.clamp(target.x, target.y, size, size, screen.width(), ins.top, screen.height() - ins.bottom)
+        params.x = p.x
+        params.y = p.y
+        pushLayout()
+    }
+
+    private fun finishDrag() {
+        val params = lp ?: return
+        val screen = screenBounds()
+        val ins = systemInsets()
+        val size = dp(BALL_DP)
+        val snapped = EdgeSnap.snap(params.x, params.y, size, size, screen.width(), ins.top, screen.height() - ins.bottom, dp(EDGE_GAP_DP))
         side = snapped.side
         settings.dockRight = side == DockSide.RIGHT
         settings.yFraction = snapped.y.toFloat() / screen.height()
-        dragging = false
         arrangeRow()
         renderBall()
-        params.y = snapped.y
         root?.post { applyDock() }
+    }
+
+    /** 把 [lp] 推给系统。失败不能悄悄吞掉，不然拖了没反应也没人知道为什么。 */
+    private fun pushLayout() {
+        val r = root ?: return
+        val params = lp ?: return
+        try {
+            wm.updateViewLayout(r, params)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "更新悬浮窗位置失败", e)
+        }
     }
 
     // ---- 展开 / 收起 ----
@@ -380,15 +423,24 @@ internal class BubbleController(private val service: AccessibilityService) : Pan
         r.addView(p)
         params.apply {
             flags = FLAGS_EXPANDED
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             x = 0
-            y = dp(12)
+            y = dp(PANEL_MARGIN_DP)
             @Suppress("DEPRECATION")
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
-        applyExpandedWidth()
+        placePanel()
         p.update(sessions, bots, statuses)
         windowFocusable = false
+    }
+
+    /** 面板摆在哪：平时在底部；有任务在动手时贴到顶部并压矮，不挡它要点的地方。 */
+    private fun placePanel() {
+        val params = lp ?: return
+        val busy = PanelPolicy.busy(sessions)
+        panelAtTop = PanelPolicy.atTop(busy)
+        params.gravity = (if (panelAtTop) Gravity.TOP else Gravity.BOTTOM) or Gravity.CENTER_HORIZONTAL
+        panel?.setListMaxHeight(PanelPolicy.listMaxHeight(screenBounds().height(), busy))
+        applyExpandedWidth()
     }
 
     private fun applyExpandedWidth() {
@@ -405,6 +457,7 @@ internal class BubbleController(private val service: AccessibilityService) : Pan
         releaseKeyboard()
         panel?.onCollapsed()
         expanded = false
+        passThrough = false
         r.removeAllViews()
         r.addView(ballRow)
         params.apply {
@@ -443,11 +496,62 @@ internal class BubbleController(private val service: AccessibilityService) : Pan
                     if (b.send(target.session.sessionId, text)) null else service.getString(R.string.bubble_send_busy)
                 is BubbleTarget.NewChat ->
                     if (b.startNew(target.bot.botId, text) != null) null else service.getString(R.string.bubble_send_failed)
-            }
+            }.also { if (it == null) afterSent() }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
             service.getString(R.string.bubble_send_failed)
+        }
+    }
+
+    /** 从面板发出了一句话：任务多半马上要动手，先把面板收起来让出屏幕。 */
+    private fun afterSent() {
+        justSent = true
+        autoCollapseIfBusy()
+    }
+
+    /**
+     * 智能体要在主屏点 (x, y) 之前调用：如果这一点落在悬浮窗里，先收起面板；
+     * 收起后球和说明条还盖着这一点的话，让触摸短暂穿过去。
+     */
+    fun yieldFor(x: Int, y: Int) {
+        val r = root ?: return
+        val rect = windowRect() ?: return
+        if (!PanelPolicy.covers(rect, x, y)) return
+        if (expanded) doCollapse()
+        val after = windowRect() ?: return
+        if (PanelPolicy.covers(after, x, y)) {
+            val params = lp ?: return
+            passThrough = true
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            pushLayout()
+            r.postDelayed({ endPassThrough() }, PASS_THROUGH_MILLIS)
+        }
+    }
+
+    private fun endPassThrough() {
+        if (!passThrough) return
+        passThrough = false
+        val params = lp ?: return
+        params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        pushLayout()
+    }
+
+    /** 悬浮窗此刻占的屏幕矩形（左上右下）。 */
+    private fun windowRect(): IntArray? {
+        val params = lp ?: return null
+        val screen = screenBounds()
+        val view = (if (expanded) panel else ballRow) ?: return null
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(if (expanded) params.width else screen.width(), if (expanded) View.MeasureSpec.EXACTLY else View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(screen.height(), View.MeasureSpec.AT_MOST),
+        )
+        val w = view.measuredWidth
+        val h = view.measuredHeight
+        return if (expanded) {
+            PanelPolicy.expandedRect(screen.width(), screen.height(), w, h, params.y, panelAtTop, systemInsets().top)
+        } else {
+            intArrayOf(params.x, params.y, params.x + w, params.y + h)
         }
     }
 
@@ -506,7 +610,11 @@ internal class BubbleController(private val service: AccessibilityService) : Pan
     private fun dp(v: Int) = (v * density).toInt()
 
     private companion object {
+        const val TAG = "KbotBubble"
         const val BALL_DP = 52
+        const val EDGE_GAP_DP = 12
+        const val PANEL_MARGIN_DP = 12
+        const val PASS_THROUGH_MILLIS = 700L
         val KEYBOARD_RETRY_MILLIS = longArrayOf(0, 80, 200, 400, 800)
         val IDLE = Color.rgb(0x3A, 0x3F, 0x4B)
         val ACCENT = Color.rgb(0xD9, 0x50, 0x2F)
