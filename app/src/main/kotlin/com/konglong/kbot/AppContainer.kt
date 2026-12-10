@@ -1,5 +1,6 @@
 package com.konglong.kbot
 
+import com.konglong.kbot.remote.RemoteModule
 import com.konglong.kbot.voice.VoiceModule
 import com.konglong.kbot.core.skill.SkillTools
 import com.konglong.kbot.core.skill.SkillPromptContributor
@@ -73,6 +74,18 @@ class AppContainer(private val context: Context) {
         }
     }
 
+    val remote = RemoteModule(
+        context = context,
+        scope = appScope,
+        bots = data.bots,
+        sessions = data.sessions,
+        messages = data.messages,
+        events = events,
+        arbiter = arbiter,
+        screens = screens,
+        runtime = { sessionRuntime },
+    )
+
     val sessionRuntime: SessionRuntime by lazy {
         DefaultSessionRuntime(
             scope = appScope,
@@ -98,5 +111,6 @@ class AppContainer(private val context: Context) {
         device.start()
         shell.start()
         automation.start()
+        remote.start()
     }
 }

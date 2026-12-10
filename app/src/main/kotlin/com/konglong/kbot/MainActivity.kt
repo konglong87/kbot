@@ -1,5 +1,6 @@
 package com.konglong.kbot
 
+import com.konglong.kbot.ui.remote.RemoteScreen
 import com.konglong.kbot.ui.voice.VoiceScreen
 import com.konglong.kbot.ui.automations.AutomationEditScreen
 import com.konglong.kbot.ui.automations.AutomationListScreen
@@ -54,6 +55,7 @@ class MainActivity : ComponentActivity() {
                     Route.Automations -> AutomationListScreen(container, nav)
                     is Route.AutomationEdit -> AutomationEditScreen(container, nav, route.automationId, route.botId)
                     is Route.Voice -> VoiceScreen(container, nav, route.sessionId)
+                    Route.Remote -> RemoteScreen(container, nav)
                 }
             }
         }

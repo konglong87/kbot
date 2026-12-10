@@ -1,5 +1,6 @@
 package com.konglong.kbot.ui.settings
 
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
 import android.widget.Toast
@@ -105,6 +106,7 @@ fun SettingsScreen(container: AppContainer, nav: Navigator) {
                 EntryRow(Icons.Filled.Security, R.string.settings_device_title, R.string.settings_device_desc) { nav.push(Route.DeviceSetup) }
                 EntryRow(Icons.Filled.AutoAwesome, R.string.settings_skills_title, R.string.settings_skills_desc) { nav.push(Route.Skills) }
                 EntryRow(Icons.Filled.Alarm, R.string.settings_automations_title, R.string.settings_automations_desc) { nav.push(Route.Automations) }
+                EntryRow(Icons.Filled.Computer, R.string.settings_remote_title, R.string.settings_remote_desc) { nav.push(Route.Remote) }
             }
 
             SectionTitle(R.string.settings_section_about)

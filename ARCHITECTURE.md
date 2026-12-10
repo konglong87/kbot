@@ -31,6 +31,7 @@ RUNNING / AWAITING_CONFIRMATION ──Stop──▶ IDLE
 | `:device` | Android 库 | 无障碍服务（读屏、手势、截屏）、主屏动作执行、敏感操作识别、悬浮进度条和一键停止、前台服务、权限引导页 | `:core` |
 | `:shell` | Android 库 | 无线调试配对与连接（按 AOSP 公开协议自己实现）、shell 命令、注入输入、后台虚拟屏、配对引导页 | `:core` |
 | `:automation` | Android 库 | 自动任务：按时间（系统闹钟）、通知（通知监听）、任务进度触发 bot 主动干活，跑完通知用户 | `:core` |
+| `:remote` | Android 库 | 电脑端遥控：手机在局域网里开 HTTP/WebSocket 服务并自带网页，电脑浏览器配对后就能看对话、发消息、管任务、看虚拟屏（第三波） | `:core` |
 | `:app` | Android 应用 | 手写依赖注入容器、导航、所有业务页面（bot、session、聊天、设置）、Keystore 加密存储 | 以上全部 |
 
 为什么这样分：
@@ -175,3 +176,14 @@ Room 数据库 `kbot.db`（`:data`），表结构见 `data/.../db/Entities.kt`�
 | W10 语音 | 语音识别和朗读、全屏语音对话、聊天页的麦克风按钮 | `app/.../voice/`、`app/.../ui/voice/`，以及 `app/.../ui/chat/` 里加麦克风入口所需的最小改动 |
 
 技术负责人在第二波开工前已经定好：上表接口文件、数据库 v2 和迁移、新路由（`Route.Dashboard / BotMemory / Skills / SkillEdit / Automations / AutomationEdit / Voice`）、各页面入口（首页看板按钮、设置页技能和自动任务入口、角色卡里的记忆入口和技能一栏、新的工具组开关）、`AppContainer` 接线。
+
+## 11. 第三波目录所有权
+
+飞书入口这一波先不做。
+
+| 负责人 | 内容 | 目录 |
+|---|---|---|
+| W12 电脑端遥控 | 局域网服务、配对与鉴权、网页界面、遥控设置页 | `remote/`、`app/.../ui/remote/` |
+| W13 遗留修复 | 悬浮球拖动和面板遮挡、语音模式只念最终回复、长任务的上下文裁剪、无线调试被系统关掉后自动重新打开 | `device/.../bubble/`、`app/.../voice/`、`app/.../ui/voice/`、`core/.../agent/`、`shell/` |
+
+技术负责人在开工前已经定好：`RemoteModule` 的构造函数和公开成员、`Route.Remote` 和设置页入口、`AppContainer` 接线。

@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "kbot"
-include(":core", ":data", ":device", ":shell", ":automation", ":app")
+include(":core", ":data", ":device", ":shell", ":automation", ":remote", ":app")

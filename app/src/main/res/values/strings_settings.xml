@@ -42,4 +42,6 @@
     <string name="settings_skills_desc">可复用的做事方法，挂到 bot 上就能照着做。</string>
     <string name="settings_automations_title">定时任务与主动提醒</string>
     <string name="settings_automations_desc">到点、收到通知或任务跑完时，让 bot 主动去办事、来找你。</string>
+    <string name="settings_remote_title">电脑端遥控</string>
+    <string name="settings_remote_desc">在同一个 Wi‑Fi 下，用电脑浏览器看对话、发消息、管任务。</string>
 </resources>

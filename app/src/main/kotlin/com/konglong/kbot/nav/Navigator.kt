@@ -25,6 +25,10 @@ sealed interface Route {
     data class AutomationEdit(val automationId: String?, val botId: String? = null) : Route
     /** 全屏语音对话。 */
     data class Voice(val sessionId: String) : Route
+
+    // 第三波
+    /** 电脑端遥控：开关、地址、配对码、已配对的电脑。 */
+    data object Remote : Route
 }
 
 /** 极简的返回栈导航，不引第三方导航库。 */
