@@ -6,6 +6,9 @@ import com.konglong.kbot.core.confirm.SensitiveKind
 import com.konglong.kbot.core.event.FlowEventBus
 import com.konglong.kbot.core.event.KbotEvent
 import com.konglong.kbot.core.model.ChatMessage
+import com.konglong.kbot.core.model.ContentBlock
+import com.konglong.kbot.core.model.Role
+import kotlinx.serialization.json.JsonObject
 import com.konglong.kbot.core.screen.DisplayTarget
 import com.konglong.kbot.core.session.SessionRuntime
 import com.konglong.kbot.core.session.SessionState
@@ -202,6 +205,56 @@ class VoiceViewModelTest {
         sessions.setState(SID, SessionState.COMPLETED)
         advanceUntilIdle()
         assertEquals(null, vm.state.value.step)
+    }
+
+    private fun narration(text: String, id: String) = KbotEvent.MessageAppended(
+        SID,
+        ChatMessage(Role.ASSISTANT, listOf(ContentBlock.Text(text), ContentBlock.ToolUse(id, "phone_tap", JsonObject(emptyMap())))),
+    )
+
+    @Test
+    fun `操作手机途中的旁白只显示不念，只念最终回复`() = runTest(dispatcher) {
+        val vm = started()
+        voice.scripted.send("帮我打开设置看看电量")
+        advanceUntilIdle()
+
+        events.emit(narration("我先打开设置", "t1"))
+        events.emit(KbotEvent.Progress(SID, 1, 20, "打开设置"))
+        advanceUntilIdle()
+        assertEquals("我先打开设置", vm.state.value.reply) // 屏幕上能看到
+        events.emit(narration("再点进电池", "t2"))
+        advanceUntilIdle()
+        assertEquals(emptyList(), voice.spoken)
+
+        events.emit(assistant("电量还剩 80%。"))
+        sessions.setState(SID, SessionState.COMPLETED)
+        advanceUntilIdle()
+        assertEquals(listOf("电量还剩 80%。"), voice.spoken)
+        // 念完回到听
+        assertEquals(2, voice.listenCalls)
+    }
+
+    @Test
+    fun `只有工具调用没有文字的消息不念也不报错`() = runTest(dispatcher) {
+        started()
+        voice.scripted.send("点一下")
+        advanceUntilIdle()
+        events.emit(KbotEvent.MessageAppended(SID, ChatMessage(Role.ASSISTANT, listOf(ContentBlock.ToolUse("t", "phone_tap", JsonObject(emptyMap()))))))
+        advanceUntilIdle()
+        assertEquals(emptyList(), voice.spoken)
+    }
+
+    @Test
+    fun `操作途中遇到敏感操作，确认请求照念`() = runTest(dispatcher) {
+        val vm = started()
+        voice.scripted.send("给张三发消息")
+        advanceUntilIdle()
+        events.emit(narration("我先打开微信", "t1"))
+        events.emit(KbotEvent.ConfirmationRequested(request))
+        sessions.setState(SID, SessionState.AWAITING_CONFIRMATION)
+        advanceUntilIdle()
+        assertEquals(listOf("确认：给张三发消息"), voice.spoken)
+        assertNotNull(vm.state.value.confirmation)
     }
 
     @Test
