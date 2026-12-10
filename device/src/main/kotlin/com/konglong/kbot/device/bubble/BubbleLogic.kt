@@ -119,7 +119,8 @@ class BallDrag(private val slop: Int) {
 /** 展开的面板怎么摆，才不挡住智能体要操作的屏幕。纯逻辑。 */
 object PanelPolicy {
     /** 有任务正在自己动手（不是等确认）：它可能正在点主屏，面板盖在上面就会被点到。 */
-    fun busy(sessions: List<BubbleSession>): Boolean = sessions.any { it.state == SessionState.RUNNING }
+    /** 有主屏任务在动手时，面板要给操作区让位；后台虚拟屏上的任务不算。 */
+    fun busy(sessions: List<BubbleSession>): Boolean = sessions.any { it.state == SessionState.RUNNING && it.usesMainScreen }
 
     /**
      * 面板展开着，任务刚开始动手（或者用户刚从面板发出了一句话）就自动收成球，把整屏让出来。

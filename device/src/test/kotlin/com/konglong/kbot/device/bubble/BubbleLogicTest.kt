@@ -139,6 +139,13 @@ class BubbleLogicTest {
     }
 
     @Test
+    fun `后台虚拟屏上在跑的任务不算忙`() {
+        val virtual = session("v", SessionState.RUNNING).copy(usesMainScreen = false)
+        assertFalse(PanelPolicy.busy(listOf(virtual)))
+        assertTrue(PanelPolicy.busy(listOf(virtual, session("m", SessionState.RUNNING))))
+    }
+
+    @Test
     fun `面板展开时任务刚开始动手就自动收起，已经在动手的不重复收`() {
         assertTrue(PanelPolicy.shouldAutoCollapse(wasBusy = false, busy = true, expanded = true, typing = false, justSent = false))
         assertFalse(PanelPolicy.shouldAutoCollapse(wasBusy = true, busy = true, expanded = true, typing = false, justSent = false))

@@ -1,5 +1,6 @@
 package com.konglong.kbot.bubble
 
+import com.konglong.kbot.core.session.DisplayMode
 import com.konglong.kbot.core.bot.Avatar
 import com.konglong.kbot.core.bot.BotConfig
 import com.konglong.kbot.core.session.Session
@@ -38,6 +39,7 @@ object BubbleSessionPlanner {
                 note = noteOf(s, info),
                 pendingConfirmationId = info?.confirmation?.id.takeIf { s.state == SessionState.AWAITING_CONFIRMATION },
                 pendingConfirmation = info?.confirmation?.summary.takeIf { s.state == SessionState.AWAITING_CONFIRMATION },
+                usesMainScreen = s.displayMode == DisplayMode.MAIN,
             )
         }
     }

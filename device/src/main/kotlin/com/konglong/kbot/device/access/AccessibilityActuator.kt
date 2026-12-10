@@ -1,5 +1,6 @@
 package com.konglong.kbot.device.access
 
+import com.konglong.kbot.device.bubble.BubbleHub
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.ClipData
@@ -43,9 +44,19 @@ internal class AccessibilityActuator(
         }
         return try {
             when (action) {
-                is ScreenAction.Tap -> tap(service, displayId, action.x, action.y)
-                is ScreenAction.LongPress -> gesture(service, displayId, point(action.x, action.y), action.durationMillis)
-                is ScreenAction.Swipe -> gesture(service, displayId, line(action), action.durationMillis)
+                // 主屏上按坐标的手势，先让悬浮球和面板让开，免得点到自己的悬浮窗
+                is ScreenAction.Tap -> {
+                    if (displayId == 0) BubbleHub.yieldFor(action.x, action.y)
+                    tap(service, displayId, action.x, action.y)
+                }
+                is ScreenAction.LongPress -> {
+                    if (displayId == 0) BubbleHub.yieldFor(action.x, action.y)
+                    gesture(service, displayId, point(action.x, action.y), action.durationMillis)
+                }
+                is ScreenAction.Swipe -> {
+                    if (displayId == 0) BubbleHub.yieldFor(action.fromX, action.fromY)
+                    gesture(service, displayId, line(action), action.durationMillis)
+                }
                 is ScreenAction.TapNode -> tapNode(service, displayId, action.nodeId)
                 is ScreenAction.InputText -> withContext(Dispatchers.Default) { inputText(service, displayId, action) }
                 is ScreenAction.Scroll -> scroll(service, displayId, action)

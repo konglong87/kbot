@@ -16,6 +16,8 @@ data class BubbleSession(
     /** 等你确认时的请求 id 和说明。 */
     val pendingConfirmationId: String? = null,
     val pendingConfirmation: String? = null,
+    /** 在用户眼前的主屏上干活（后台虚拟屏上的任务不会点到悬浮窗）。 */
+    val usesMainScreen: Boolean = true,
 )
 
 /** 悬浮球里可以直接开聊的 bot。 */
