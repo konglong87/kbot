@@ -35,6 +35,10 @@
 | **Task board** | **Floating bubble** | **Voice mode** | **Remote control** |
 | <img src="docs/screenshots/13-dashboard.png" width="180"> | <img src="docs/screenshots/14-bubble.png" width="180"> | <img src="docs/screenshots/15-voice.png" width="180"> | <img src="docs/screenshots/16-remote.png" width="180"> |
 
+**Remote control**: pair a browser on the same Wi‑Fi to chat, send tasks and watch the board — including a live view of the background virtual screen.
+
+<img src="docs/screenshots/17-web-chat.png" width="49%"> <img src="docs/screenshots/18-web-board.png" width="49%">
+
 <sub>Screenshots from an Android 14 emulator using the built-in demo model. The UI is in Chinese.</sub>
 
 ## Quick start

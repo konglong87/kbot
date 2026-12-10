@@ -35,6 +35,10 @@
 | **任务看板** | **悬浮球** | **语音模式** | **电脑端遥控** |
 | <img src="docs/screenshots/13-dashboard.png" width="180"> | <img src="docs/screenshots/14-bubble.png" width="180"> | <img src="docs/screenshots/15-voice.png" width="180"> | <img src="docs/screenshots/16-remote.png" width="180"> |
 
+**电脑端遥控**：同一 Wi‑Fi 下用浏览器配对后，看对话、发消息、管任务，后台虚拟屏的画面实时可见。
+
+<img src="docs/screenshots/17-web-chat.png" width="49%"> <img src="docs/screenshots/18-web-board.png" width="49%">
+
 <sub>截图来自 Android 14 模拟器，使用内置的演示模型。</sub>
 
 ## 快速开始
