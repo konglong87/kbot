@@ -36,6 +36,7 @@ import com.konglong.kbot.core.testsupport.toolUse
 import com.konglong.kbot.core.tool.ToolGroups
 import com.konglong.kbot.core.tool.ToolRegistry
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
@@ -60,19 +61,30 @@ class Wave2FlowTest {
     }
     private var model: ModelProvider = FunctionProvider { reply("好") }
 
-    private fun runtime(scope: kotlinx.coroutines.CoroutineScope) = DefaultSessionRuntime(
+    private val bus = FlowEventBus(1024)
+
+    private fun runtime(scope: kotlinx.coroutines.CoroutineScope): DefaultSessionRuntime = DefaultSessionRuntime(
         scope = scope,
         bots = bots, sessions = sessions, messages = messages,
         settings = FakeSettings(mutableMapOf(ProviderKind.FAKE to ProviderConfig(ProviderKind.FAKE, "", null, "fake"))),
         providers = ModelProviderFactory { model },
         agent = DefaultAgentRunner(sleep = {}),
         tools = ToolRegistry(MemoryTools.create(memories) + SkillTools.create(skills, bots) + ScheduleTools.create(automations, scheduler)),
-        events = FlowEventBus(1024),
+        events = bus,
         arbiter = FifoDisplayArbiter(),
         screens = FakeScreenFactory(),
         virtualDisplays = null,
         contributors = listOf(MemoryPromptContributor(memories), SkillPromptContributor(skills)),
-    )
+    ).also { rt ->
+        // 定时任务创建要先问用户：测试里替用户点同意。
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            bus.events.collect { e ->
+                if (e is com.konglong.kbot.core.event.KbotEvent.ConfirmationRequested) {
+                    rt.resolveConfirmation(e.request.id, com.konglong.kbot.core.confirm.ConfirmationDecision.APPROVED)
+                }
+            }
+        }
+    }
 
     private suspend fun awaitDone(id: String) {
         withTimeout(10_000) { sessions.observe(id).first { it?.state == SessionState.COMPLETED || it?.state == SessionState.FAILED } }

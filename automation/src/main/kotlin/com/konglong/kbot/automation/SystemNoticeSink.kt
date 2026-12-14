@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.app.Notification
 import com.konglong.kbot.core.automation.NoticeKind
 import com.konglong.kbot.core.automation.NoticeSink
@@ -37,6 +38,9 @@ internal class SystemNoticeSink(private val context: Context) : NoticeSink {
             .setContentIntent(openSession(notice.sessionId, id))
             .setAutoCancel(true)
             .setCategory(if (confirm) Notification.CATEGORY_REMINDER else Notification.CATEGORY_STATUS)
+            // 锁屏上只露一个不含内容的版本，正文（可能含第三方文字、待确认的操作）解锁后才看得到。
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion(confirm))
         if (notice.subtitle.isNotBlank()) builder.setSubText(notice.subtitle)
         val requestId = notice.confirmationId
         if (confirm && requestId != null) {
@@ -66,8 +70,18 @@ internal class SystemNoticeSink(private val context: Context) : NoticeSink {
         val pi = PendingIntent.getBroadcast(
             context, ("$requestId:$approve").hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return Notification.Action.Builder(null, context.getString(label), pi).build()
+        val builder = Notification.Action.Builder(null, context.getString(label), pi)
+        // 锁屏状态下不能直接点「同意 / 拒绝」，要先解锁。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAuthenticationRequired(true)
+        return builder.build()
     }
+
+    private fun publicVersion(confirm: Boolean): Notification =
+        Notification.Builder(context, if (confirm) CHANNEL_CONFIRM else CHANNEL_RESULT)
+            .setSmallIcon(R.drawable.ic_automation_notify)
+            .setContentTitle(context.getString(R.string.automation_public_title))
+            .setContentText(context.getString(if (confirm) R.string.automation_public_text_confirm else R.string.automation_public_text_result))
+            .build()
 
     private fun notificationId(sessionId: String, confirm: Boolean) = (if (confirm) "confirm:$sessionId" else "result:$sessionId").hashCode()
 

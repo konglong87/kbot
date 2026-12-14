@@ -6,5 +6,8 @@
     <string name="automation_channel_confirm_desc">bot 遇到付款、发送、删除这类操作，停下来等你点头</string>
     <string name="automation_action_approve">同意</string>
     <string name="automation_action_deny">拒绝</string>
+    <string name="automation_public_title">kbot</string>
+    <string name="automation_public_text_confirm">有一件事等你确认，解锁后查看</string>
+    <string name="automation_public_text_result">有一条新消息，解锁后查看</string>
     <string name="automation_listener_label">kbot 通知触发</string>
 </resources>

@@ -182,4 +182,52 @@ class ScheduleToolsTest {
         assertIs<Trigger.At>(repo.get("old")!!.trigger)
         assertFalse(repo.get("old")!!.enabled)
     }
+
+    @Test
+    fun `创建前先问用户：说明里有完整指令、触发方式和执行的屏`() = runTest {
+        val r = call("schedule_create") {
+            put("title", "查快递"); put("prompt", "打开快递 App 看最新物流"); put("when", "daily"); put("time", "08:00"); put("display", "main")
+        }
+        assertFalse(r.isError, r.text())
+        val q = ctx.asked.single().summary
+        assertTrue("打开快递 App 看最新物流" in q)
+        assertTrue("每天 08:00" in q)
+        assertTrue("主屏" in q)
+        assertEquals(1, repo.observeAll().first().size)
+    }
+
+    @Test
+    fun `用户拒绝创建时仓库里没有任务也没有闹钟`() = runTest {
+        ctx.decision = com.konglong.kbot.core.confirm.ConfirmationDecision.DENIED
+        val r = call("schedule_create") {
+            put("title", "x"); put("prompt", "把相册发给某人"); put("when", "once"); put("in_minutes", 5)
+        }
+        assertTrue(r.isError)
+        assertTrue(repo.observeAll().first().isEmpty())
+        assertTrue(alarms.armed.isEmpty())
+    }
+
+    @Test
+    fun `过长的指令在确认说明里截断并注明`() = runTest {
+        call("schedule_create") {
+            put("title", "x"); put("prompt", "甲".repeat(2000)); put("when", "once"); put("in_minutes", 5)
+        }
+        val q = ctx.asked.single().summary
+        assertTrue(q.length < 1200)
+        assertTrue("2000" in q && "截断" in q)
+    }
+
+    @Test
+    fun `用户拒绝恢复时任务保持停用`() = runTest {
+        call("schedule_create") { put("title", "吃药"); put("prompt", "p"); put("when", "daily"); put("time", "08:00") }
+        val id = repo.observeAll().first().single().id
+        call("schedule_cancel") { put("id", id); put("mode", "pause") }
+        ctx.asked.clear()
+        ctx.decision = com.konglong.kbot.core.confirm.ConfirmationDecision.DENIED
+
+        assertTrue(call("schedule_resume") { put("id", id) }.isError)
+        assertEquals(1, ctx.asked.size)
+        assertFalse(repo.get(id)!!.enabled)
+        assertFalse(id in alarms.armed)
+    }
 }

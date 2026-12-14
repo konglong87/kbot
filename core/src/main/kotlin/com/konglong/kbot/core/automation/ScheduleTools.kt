@@ -1,5 +1,8 @@
 package com.konglong.kbot.core.automation
 
+import com.konglong.kbot.core.confirm.ConfirmationDecision
+import com.konglong.kbot.core.confirm.ConfirmationRequest
+import com.konglong.kbot.core.confirm.SensitiveKind
 import com.konglong.kbot.core.session.DisplayMode
 import com.konglong.kbot.core.tool.Tool
 import com.konglong.kbot.core.tool.ToolCall
@@ -47,6 +50,7 @@ object ScheduleTools {
     }
 
     private const val MAX_PER_BOT = 20
+    private const val MAX_SHOWN_PROMPT = 500
     private const val EXAMPLES = """
 例子（现在是 2026-12-09 周三 20:00，手机在东八区）：
 - 「明天早上 8 点半提醒我吃药」→ when=once, date_time=2026-12-10T08:30, prompt=提醒用户吃药
@@ -147,6 +151,7 @@ object ScheduleTools {
                 createdAtMillis = now,
                 updatedAtMillis = now,
             )
+            confirmUnattended(ctx, "新建", draft, now, z)
             repo.upsert(draft)
             val next = scheduler.reschedule(draft) ?: draft.nextRunAtMillis
             val whenText = TriggerText.describe(trigger, now, z)
@@ -259,10 +264,30 @@ object ScheduleTools {
             val z = zone()
             val mine = owned(a.req("id"), ctx)
             TriggerClock.validate(mine.trigger, now)?.let { throw BadArg("「${mine.title}」恢复不了：$it") }
+            confirmUnattended(ctx, "恢复", mine, now, z)
             val enabled = mine.copy(enabled = true, updatedAtMillis = now)
             repo.upsert(enabled)
             val next = scheduler.reschedule(enabled)
             ToolResult.text("已恢复「${mine.title}」。" + (next?.let { "下一次：${TriggerText.dateTime(it, now, z)}。" } ?: ""))
+        }
+
+        /** 任务将来会无人值守地执行，所以建立或恢复之前要用户亲口同意；拒绝就抛错，调用方什么都没改。 */
+        private suspend fun confirmUnattended(ctx: ToolContext, verb: String, a: Automation, now: Long, z: ZoneId) {
+            val prompt = a.prompt.trim()
+            val shown = if (prompt.length > MAX_SHOWN_PROMPT) {
+                prompt.take(MAX_SHOWN_PROMPT) + "……（指令共 ${prompt.length} 字，这里只显示前 $MAX_SHOWN_PROMPT 字，已截断）"
+            } else prompt
+            val screen = if (a.displayMode == DisplayMode.MAIN) "主屏（你眼前的屏幕）" else "后台虚拟屏（不打扰你）"
+            val summary = "要${verb}一个自动任务「${a.title}」，以后会在你不在场时自动执行：\n" +
+                "触发方式：${TriggerText.describe(a.trigger, now, z)}\n" +
+                "执行的屏：$screen\n" +
+                "到时候会照这段指令去做：$shown"
+            val decision = ctx.confirmations.ask(
+                ConfirmationRequest(UUID.randomUUID().toString(), ctx.sessionId, SensitiveKind.OTHER, summary),
+            )
+            if (decision == ConfirmationDecision.DENIED) {
+                throw BadArg("用户拒绝了这个自动任务，没有${verb}。不要再试同样的，向用户说明情况或问问想怎么改。")
+            }
         }
 
         private suspend fun owned(id: String, ctx: ToolContext): Automation {
