@@ -20,19 +20,19 @@ import java.security.SecureRandom
 /**
  * 管理 shell 身份的常驻小进程（见 [com.konglong.kbot.shell.host.DisplayHostMain]）：
  * 没起就通过无线调试的 shell 把它拉起来，之后每次调用开一条本机短连接。
- * 端口和口令存在应用私有目录，应用重启后能接回还在跑的小进程；版本戳变了（应用升级）就让旧的退出再重起。
+ * 端口和口令存在应用私有目录（开机次数变了就作废），应用重启后能接回还在跑的小进程；每次连接先双向认证；版本戳变了（应用升级）就让旧的退出再重起。
  */
 internal class HostClient(private val context: Context, private val shell: ShellController) {
     private val startLock = Mutex()
-    private val stateFile = File(File(context.filesDir, "kbot_shell").apply { mkdirs() }, "host")
+    private val store = HostStateStore(File(File(context.filesDir, "kbot_shell").apply { mkdirs() }, "host")) {
+        android.provider.Settings.Global.getInt(context.contentResolver, "boot_count", -1)
+    }
 
     @Volatile private var port = 0
     @Volatile private var token = ""
 
     init {
-        runCatching {
-            stateFile.readLines().let { port = it[0].toInt(); token = it[1] }
-        }
+        store.load()?.let { port = it.port; token = it.token }
     }
 
     /** 保证小进程在跑且版本对；失败抛 [IllegalStateException]。 */
@@ -57,7 +57,7 @@ internal class HostClient(private val context: Context, private val shell: Shell
                 "</dev/null >$LOG_FILE 2>&1 &"
             shell.exec(cmd, 10_000)
             port = p; token = t
-            stateFile.writeText("$p\n$t")
+            store.save(p, t)
             repeat(30) {
                 delay(250)
                 if (pingStamp() == stamp) return
@@ -85,6 +85,10 @@ internal class HostClient(private val context: Context, private val shell: Shell
         } catch (e: java.net.ConnectException) {
             ensureRunning()
             return rawCall(op, body, parse)
+        } catch (e: HostWire.AuthException) {
+            // 端口上的不是我们起的进程：不回退，直接换端口和口令重新拉起
+            ensureRunning()
+            return rawCall(op, body, parse)
         }
     }
 
@@ -93,10 +97,12 @@ internal class HostClient(private val context: Context, private val shell: Shell
             val s = Socket()
             try {
                 s.connect(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 2_000)
-                s.soTimeout = 30_000
+                s.soTimeout = 5_000
                 val out = DataOutputStream(s.getOutputStream().buffered())
                 val input = DataInputStream(s.getInputStream().buffered())
-                HostWire.writeRequest(out, token, op, body)
+                HostWire.clientHandshake(input, out, token)
+                s.soTimeout = 30_000
+                HostWire.writeRequest(out, op, body)
                 HostWire.readStatus(input)
                 input.parse()
             } finally {
@@ -107,6 +113,6 @@ internal class HostClient(private val context: Context, private val shell: Shell
     private companion object {
         const val HOST_CLASS = "com.konglong.kbot.shell.host.DisplayHostMain"
         const val LOG_FILE = "/data/local/tmp/kbot-host.log"
-        const val PROTOCOL = 1
+        const val PROTOCOL = 2
     }
 }

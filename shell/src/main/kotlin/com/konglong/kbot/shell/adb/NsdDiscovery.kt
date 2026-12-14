@@ -56,7 +56,7 @@ class NsdDiscovery(context: Context) {
     private suspend fun resolveOnce(info: NsdServiceInfo): AdbEndpoint? =
         if (Build.VERSION.SDK_INT >= 34) resolveByCallback(info) else resolveLegacy(info)
 
-    /** 34 起用服务信息回调：设备上的 mDNS 记录可能没带地址，此时按本机回环处理（adbd 两边都监听）。 */
+    /** 34 起用服务信息回调：设备上的 mDNS 记录可能没带地址，此时按本机回环处理（adbd 两边都监听）；地址不是本机的一律忽略。 */
     @RequiresApi(34)
     private suspend fun resolveByCallback(info: NsdServiceInfo): AdbEndpoint? = withTimeoutOrNull(5_000) {
         var registered: NsdManager.ServiceInfoCallback? = null
@@ -68,7 +68,8 @@ class NsdDiscovery(context: Context) {
                     }
                     override fun onServiceUpdated(serviceInfo: NsdServiceInfo) {
                         if (serviceInfo.port <= 0 || !cont.isActive) return
-                        val host = serviceInfo.hostAddresses.firstOrNull()?.hostAddress ?: "127.0.0.1"
+                        val host = LocalAddress.pickLocal(serviceInfo.hostAddresses.mapNotNull { it.hostAddress })
+                        if (host == null) { cont.resume(null); return }
                         cont.resume(AdbEndpoint(serviceInfo.serviceName, host, serviceInfo.port))
                     }
                     override fun onServiceLost() {}
@@ -91,7 +92,7 @@ class NsdDiscovery(context: Context) {
                     if (cont.isActive) cont.resume(null)
                 }
                 override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-                    val host = serviceInfo.host?.hostAddress
+                    val host = serviceInfo.host?.hostAddress?.takeIf { LocalAddress.isLocal(it) }
                     if (cont.isActive) cont.resume(host?.let { AdbEndpoint(serviceInfo.serviceName, it, serviceInfo.port) })
                 }
             })

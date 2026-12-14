@@ -122,7 +122,7 @@ class ShellController(context: Context, private val scope: CoroutineScope) : She
             try {
                 _state.value = ShellState.Connecting("正在查找无线调试服务")
                 val endpoint = manualConnect ?: discovery.firstOf(NsdDiscovery.CONNECT, DISCOVER_MILLIS)
-                if (endpoint == null) {
+                if (endpoint == null || !LocalAddress.isLocal(endpoint.host)) {
                     _state.value = ShellState.Connecting("没找到无线调试服务：请连上 Wi‑Fi 并在开发者选项里打开「无线调试」")
                     delay(RETRY_MILLIS)
                     continue

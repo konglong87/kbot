@@ -13,6 +13,7 @@ class PairingClient(private val identity: AdbIdentity) {
 
     /** 成功返回；配对码错抛 [PairingException]（reason = WRONG_CODE）。 */
     suspend fun pair(host: String, port: Int, code: String) = withContext(Dispatchers.IO) {
+        if (!LocalAddress.isLocal(host)) throw PairingException(PairingException.Reason.NETWORK, "配对服务不在本机，已忽略")
         val plain = Socket()
         try {
             plain.connect(InetSocketAddress(host, port), 8_000)
