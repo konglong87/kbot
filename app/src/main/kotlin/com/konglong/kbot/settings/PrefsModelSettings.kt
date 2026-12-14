@@ -42,6 +42,11 @@ class PrefsModelSettings internal constructor(
     override suspend fun save(settings: ProviderSettings, apiKey: String?) {
         val kind = settings.kind
         if (kind == ProviderKind.FAKE) return
+        // 服务地址换了 host：已存的密钥是给原来那家的，不能跟着发往新地址，作废后要求重新输入
+        val oldHost = hostOf(prefs.getString(baseUrlKey(kind), null))
+        val newHost = hostOf(settings.baseUrl)
+        // OpenAI 兼容没有默认地址：原来没填地址时密钥还没发往过任何地方，补上地址不算换 host
+        val hostChanged = oldHost != newHost && !(kind == ProviderKind.OPENAI_COMPATIBLE && oldHost.isEmpty())
         withContext(Dispatchers.IO) {
             prefs.edit()
                 .putString(baseUrlKey(kind), settings.baseUrl?.trim().orEmpty())
@@ -49,6 +54,7 @@ class PrefsModelSettings internal constructor(
                 .commit()
         }
         when {
+            apiKey == null && hostChanged -> secrets.remove(secretKey(kind))
             apiKey == null -> Unit
             apiKey.isBlank() -> secrets.remove(secretKey(kind))
             else -> secrets.put(secretKey(kind), apiKey.trim())
@@ -108,6 +114,13 @@ class PrefsModelSettings internal constructor(
 
         private fun baseUrlKey(kind: ProviderKind) = "${kind.name}.base_url"
         private fun modelKey(kind: ProviderKind) = "${kind.name}.model"
+
+        /** 地址里的 host（小写）；空地址表示用该家默认地址，记为空串。解析不了时原样比较。 */
+        internal fun hostOf(url: String?): String {
+            val u = url?.trim().orEmpty()
+            if (u.isEmpty()) return ""
+            return runCatching { java.net.URI(u).host?.lowercase() }.getOrNull() ?: u.lowercase()
+        }
 
         /** 密钥在 [SecretStore] 里的条目名，设置页要读后 4 位时用。 */
         fun secretKey(kind: ProviderKind) = "api_key.${kind.name}"

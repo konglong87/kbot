@@ -61,7 +61,7 @@ class AppContainer(private val context: Context) {
     val voice = VoiceModule(context)
 
     val tools = ToolRegistry(
-        PhoneTools.create(device.sensitivityClassifier) +
+        PhoneTools.create(device.sensitivityClassifier, ownPackage = context.packageName) +
             MemoryTools.create(data.memories) +
             SkillTools.create(data.skills, data.bots) +
             ScheduleTools.create(data.automations, automation.scheduler),

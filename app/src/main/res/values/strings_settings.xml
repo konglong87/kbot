@@ -55,4 +55,5 @@
     <string name="settings_fallback_kind_claude">Claude</string>
     <string name="settings_fallback_kind_openai">OpenAI 兼容</string>
     <string name="settings_fallback_kind_fake">演示</string>
+    <string name="settings_key_dropped_toast">服务地址换了，原来的 API Key 已作废，请重新输入。</string>
 </resources>

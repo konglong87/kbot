@@ -8,17 +8,33 @@ import com.konglong.kbot.core.screen.SensitivityClassifier
 import com.konglong.kbot.core.screen.UiNode
 
 /**
- * 按要点的控件文字和要输入的内容，识别付款、转账、发消息、删除、授权、账号操作。
- * 只看点击和输入；滑动、返回、回桌面、打开 App 不算敏感。
+ * 按要点的控件文字、要输入的内容和同屏的其他内容，识别付款、转账、发消息、删除、授权、账号操作。
+ * 点击、长按、滑动（按起点）、输入都要看；返回、回桌面、打开 App 不算敏感。
+ * 「确定 / 提交」这类通用按钮本身不算敏感，但同屏有付款、删除等线索时算；
+ * 点在没有文字的位置（网页、游戏引擎画的按钮）时，同屏有敏感线索也要问。
  * 宁可多问一句：同一个词在不同界面可能误报，但漏掉付款比多弹一次确认严重得多。
  */
 class DefaultSensitivityClassifier : SensitivityClassifier {
 
     override fun classify(action: ScreenAction, snapshot: ScreenSnapshot?): Sensitivity? = when (action) {
         is ScreenAction.TapNode -> NodeLabels.byId(snapshot, action.nodeId)?.let { classifyTap(it, snapshot) }
-        is ScreenAction.Tap -> NodeLabels.hitTarget(snapshot, action.x, action.y)?.let { classifyTap(it, snapshot) }
+        is ScreenAction.Tap -> classifyPoint(action.x, action.y, snapshot)
+        is ScreenAction.LongPress -> classifyPoint(action.x, action.y, snapshot)
+        // 「滑动付款」「右滑发送」这类控件看起点
+        is ScreenAction.Swipe -> classifyPoint(action.fromX, action.fromY, snapshot)
         is ScreenAction.InputText -> classifyInput(action, snapshot)
         else -> null
+    }
+
+    private fun classifyPoint(x: Int, y: Int, snapshot: ScreenSnapshot?): Sensitivity? {
+        // 点在任何控件之外（比如屏幕外）不会触发什么，不用问
+        val node = NodeLabels.hitTarget(snapshot, x, y) ?: return null
+        val labels = NodeLabels.labelsOf(snapshot, node).filter { it.isNotBlank() }
+        if (labels.isNotEmpty()) return classifyTap(node, snapshot)
+        // 有控件但没有文字说明（网页、自绘界面）：只能靠同屏线索判断
+        val cue = screenCue(snapshot, exclude = null) ?: return null
+        val where = snapshot?.packageName?.let { "在 $it 里" } ?: ""
+        return Sensitivity(cue.first, "${where}要点一个没有文字说明的位置，屏幕上有「${cue.second.take(24)}」等内容")
     }
 
     private fun classifyTap(node: UiNode, snapshot: ScreenSnapshot?): Sensitivity? {
@@ -26,6 +42,23 @@ class DefaultSensitivityClassifier : SensitivityClassifier {
         for (rule in RULES) {
             val hit = labels.firstOrNull { rule.matches(it) } ?: continue
             return Sensitivity(rule.kind, summarize(rule.kind, hit, snapshot))
+        }
+        // 通用的「确定 / 提交」：同屏有敏感线索时，按线索的类型问
+        val confirm = labels.firstOrNull { CONFIRM.matches(it) } ?: return null
+        val cue = screenCue(snapshot, exclude = node) ?: return null
+        return Sensitivity(cue.first, summarize(cue.first, confirm, snapshot))
+    }
+
+    /** 同屏（除了 [exclude] 本身）有没有付款、删除、账号、授权、发送的线索；有就返回类型和命中的文字。 */
+    private fun screenCue(snapshot: ScreenSnapshot?, exclude: UiNode?): Pair<SensitiveKind, String>? {
+        val texts = snapshot?.nodes.orEmpty().asSequence()
+            .filter { it.id != exclude?.id }
+            .flatMap { sequenceOf(it.text, it.contentDescription) }
+            .filterNotNull().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        texts.firstOrNull { AMOUNT.containsMatchIn(it) }?.let { return SensitiveKind.PAYMENT to it }
+        for (rule in RULES) {
+            val hit = texts.firstOrNull { rule.matches(it, maxLength = Int.MAX_VALUE) } ?: continue
+            return rule.kind to hit
         }
         return null
     }
@@ -71,10 +104,20 @@ class DefaultSensitivityClassifier : SensitivityClassifier {
         return SECRET_WORDS.any { it in hay }
     }
 
-    private class Rule(val kind: SensitiveKind, val words: List<String>, val deny: List<String> = emptyList()) {
-        fun matches(label: String): Boolean {
+    /**
+     * [highImpact] 的规则（付款、删除、账号）对长文字也照样匹配：按钮文字可以被故意写得很长来躲过检查。
+     * 其余规则（发送、授权）的词在正文里太常见，长文字只在指定 [maxLength] 时才看。
+     */
+    private class Rule(
+        val kind: SensitiveKind,
+        val words: List<String>,
+        val deny: List<String> = emptyList(),
+        val highImpact: Boolean = false,
+    ) {
+        fun matches(label: String, maxLength: Int = MAX_LABEL): Boolean {
             val l = label.trim().lowercase()
-            if (l.isEmpty() || l.length > MAX_LABEL) return false
+            if (l.isEmpty()) return false
+            if (l.length > maxLength && !highImpact) return false
             if (deny.any { it in l }) return false
             return matchers.any { it(l) }
         }
@@ -94,6 +137,13 @@ class DefaultSensitivityClassifier : SensitivityClassifier {
 
     private companion object {
         const val MAX_LABEL = 24
+
+        /** 通用的确认类按钮，本身不敏感，要结合同屏线索。 */
+        val CONFIRM = Rule(
+            SensitiveKind.OTHER,
+            listOf("确定", "确认", "提交", "完成", "继续", "好的", "是的", "ok", "confirm", "submit", "continue", "yes", "done"),
+            deny = listOf("取消", "cancel"),
+        )
         val AMOUNT = Regex("[¥￥$]\\s?\\d+(?:[.,]\\d+)?")
         val SECRET_WORDS = listOf("密码", "口令", "验证码", "password", "passwd", "pwd", "cvv", "安全码")
 
@@ -101,19 +151,22 @@ class DefaultSensitivityClassifier : SensitivityClassifier {
         val RULES = listOf(
             Rule(
                 SensitiveKind.PAYMENT,
-                listOf("支付", "付款", "转账", "汇款", "充值", "提现", "购买", "下单", "提交订单", "发红包", "塞钱",
+                listOf("支付", "付款", "完成支付", "确认支付", "确认付款", "转账", "汇款", "充值", "提现", "购买", "下单", "提交订单", "发红包", "塞钱",
                     "pay", "checkout", "purchase", "buy now", "place order", "send money", "transfer"),
-                deny = listOf("支付方式", "支付设置", "支付宝", "payment method", "payment settings"),
+                deny = listOf("支付方式", "支付设置", "payment method", "payment settings"),
+                highImpact = true,
             ),
             Rule(
                 SensitiveKind.DELETE,
                 listOf("删除", "清空", "清除", "卸载", "格式化", "恢复出厂", "销毁",
                     "delete", "erase", "uninstall", "clear all", "clear data", "factory reset", "remove"),
+                highImpact = true,
             ),
             Rule(
                 SensitiveKind.ACCOUNT,
                 listOf("退出登录", "退出账号", "注销", "登出", "修改密码", "重置密码", "解绑", "换绑", "绑定手机", "绑定邮箱",
                     "log out", "logout", "sign out", "change password", "reset password", "unlink"),
+                highImpact = true,
             ),
             Rule(
                 SensitiveKind.PERMISSION,

@@ -29,6 +29,10 @@ import java.util.Base64
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
+private const val OWN_APP_NAME = "kbot"
+private const val SELF_APP_REFUSED = "不能打开 kbot 自己。kbot 的设置和其他对话只能由用户亲手操作。"
+private const val SELF_SCREEN_REFUSED = "当前屏幕是 kbot 自己的界面，不能在这里点击或输入。kbot 的设置和其他对话只能由用户亲手操作；需要的话先回桌面或打开别的应用。"
+
 /** 参数不对，直接把话告诉模型。 */
 private class ArgError(message: String) : Exception(message)
 
@@ -167,16 +171,30 @@ internal class PhoneToolkit(
         },
     )
 
-    /** 动作工具的公共流程：确认快照 → 敏感确认 → 执行 → 等界面稳定 → 读屏附在结果里。 */
+    /** 动作工具的公共流程：自家界面检查 → 最新读屏 → 敏感确认 → 执行 → 等界面稳定 → 读屏附在结果里。 */
     private suspend fun act(ctx: ToolContext, action: ScreenAction, describe: (ScreenSnapshot?) -> String): ToolResult {
+        if (action is ScreenAction.LaunchApp && isOwnApp(action.packageName)) {
+            return ToolResult.error(SELF_APP_REFUSED)
+        }
         val screen = ctx.screen()
+        val cached = recall(ctx.sessionId)
+        val touchesContent = action !is ScreenAction.LaunchApp && action != ScreenAction.Back && action != ScreenAction.Home
+        // 作用在屏幕内容上的动作，用执行前最新的一屏来判断，而不是可能已经过期的缓存。
         // 刚建好的虚拟屏上还没有窗口，读不到屏；打开应用、返回、回桌面这类动作不依赖控件，照样执行。
-        val before: ScreenSnapshot? = recall(ctx.sessionId) ?: try {
-            screen.read().also { remember(ctx.sessionId, it) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (action is ScreenAction.LaunchApp || action == ScreenAction.Back || action == ScreenAction.Home) null else throw e
+        val before: ScreenSnapshot? = if (touchesContent || cached == null) {
+            try {
+                screen.read().also { remember(ctx.sessionId, it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!touchesContent) cached else throw e
+            }
+        } else {
+            cached
+        }
+
+        if (touchesContent && config.ownPackage != null && before?.packageName == config.ownPackage) {
+            return ToolResult.error(SELF_SCREEN_REFUSED)
         }
 
         val ref = when (action) {
@@ -187,6 +205,14 @@ internal class PhoneToolkit(
         }
         if (ref != null && (before == null || NodeLabels.byId(before, ref) == null)) {
             return ToolResult.error("node_id $ref 不在最近一次读屏里（可能界面已经变了），请先调用 read_screen 再操作。")
+        }
+        // 编号是模型上次读屏时看到的；界面在这之间变了，同一个编号可能已经指向别的控件，宁可让它重新看一眼。
+        if (ref != null && cached != null && cached !== before) {
+            val was = NodeLabels.byId(cached, ref)
+            val now = NodeLabels.byId(before, ref)
+            if (was != null && now != null && !sameControl(was, now)) {
+                return ToolResult.error("界面在你上次读屏之后变了，node_id $ref 现在指向别的控件。请先调用 read_screen 再操作。")
+            }
         }
         val what = describe(before)
 
@@ -221,6 +247,15 @@ internal class PhoneToolkit(
             },
         )
     }
+
+    private fun isOwnApp(nameOrPackage: String): Boolean {
+        val own = config.ownPackage ?: return false
+        val v = nameOrPackage.trim()
+        return v.equals(own, ignoreCase = true) || v.equals(OWN_APP_NAME, ignoreCase = true)
+    }
+
+    private fun sameControl(a: com.konglong.kbot.core.screen.UiNode, b: com.konglong.kbot.core.screen.UiNode) =
+        a.bounds == b.bounds && a.text == b.text && a.contentDescription == b.contentDescription && a.className == b.className
 
     /** 主屏的执行器认 node id；虚拟屏的只认坐标，在这里先换算。 */
     private suspend fun perform(screen: ScreenController, action: ScreenAction, snap: ScreenSnapshot?): ActionOutcome {

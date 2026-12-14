@@ -5,7 +5,12 @@ import com.konglong.kbot.core.tool.Tool
 
 /** 手机工具：读屏、点击、长按、输入、滑动、滚动、返回、回桌面、打开 App、截屏，组名 ToolGroups.PHONE。 */
 object PhoneTools {
-    fun create(classifier: SensitivityClassifier): List<Tool> = create(classifier, PhoneToolConfig())
+    /**
+     * [ownPackage] 是 kbot 自己的包名：工具不会打开它、也不会在它的界面上点击或输入，
+     * 免得屏幕上的内容诱导 bot 去改 kbot 自己的设置或替别的任务点「同意」。
+     */
+    fun create(classifier: SensitivityClassifier, ownPackage: String? = null): List<Tool> =
+        create(classifier, PhoneToolConfig(ownPackage = ownPackage))
 
     internal fun create(classifier: SensitivityClassifier, config: PhoneToolConfig): List<Tool> =
         PhoneToolkit(classifier, config).tools()
@@ -23,4 +28,6 @@ internal data class PhoneToolConfig(
     val launchExtraMillis: Long = 800,
     /** 虚拟屏上输入文字：先点输入框，等一下再输入。 */
     val virtualTapGapMillis: Long = 350,
+    /** kbot 自己的包名，见 [PhoneTools.create]。 */
+    val ownPackage: String? = null,
 )

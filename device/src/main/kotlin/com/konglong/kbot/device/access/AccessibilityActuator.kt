@@ -44,6 +44,19 @@ internal class AccessibilityActuator(
         if (displayId != 0 && action !is ScreenAction.Tap && action !is ScreenAction.LongPress && action !is ScreenAction.Swipe) {
             return ActionOutcome(false, "主屏执行器不能操作虚拟屏 $displayId。")
         }
+        // 落在 kbot 自己应用窗口上的手势一律不做
+        val touchPoint = when (action) {
+            is ScreenAction.Tap -> action.x to action.y
+            is ScreenAction.LongPress -> action.x to action.y
+            is ScreenAction.Swipe -> action.fromX to action.fromY
+            else -> null
+        }
+        if (touchPoint != null) {
+            val wins = service.windowsOnAllDisplays.get(displayId).orEmpty().map { it.facts() }
+            if (SelfGuard.touchesOwnApp(wins, touchPoint.first, touchPoint.second, context.packageName)) {
+                return ActionOutcome(false, SelfGuard.REFUSE_TOUCH)
+            }
+        }
         return try {
             when (action) {
                 // 主屏上按坐标的手势，先让悬浮球和面板让开，免得点到自己的悬浮窗
@@ -115,6 +128,7 @@ internal class AccessibilityActuator(
         val ui = held.snapshot.nodes.firstOrNull { it.id == nodeId }
         val node = held.live[nodeId]
         if (ui == null || node == null) return ActionOutcome(false, "node_id $nodeId 不存在或已过期，请重新读屏。")
+        if (node.packageName?.toString() == context.packageName) return ActionOutcome(false, SelfGuard.REFUSE_TOUCH)
 
         if (withContext(Dispatchers.Default) { clickNodeOrAncestor(node) }) return ActionOutcome(true)
         // 节点点不了（或已经失效）：点它可见部分的中心
@@ -141,6 +155,7 @@ internal class AccessibilityActuator(
             focusedInput(service, displayId) ?: return ActionOutcome(false, "当前没有获得焦点的输入框，请先点一下输入框。")
         }
         if (!node.refresh()) return ActionOutcome(false, "输入框已经不在界面上了，请重新读屏。")
+        if (node.packageName?.toString() == context.packageName) return ActionOutcome(false, SelfGuard.REFUSE_TOUCH)
         if (!node.isEditable) return ActionOutcome(false, "这个控件不是输入框。")
 
         val old = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
@@ -235,6 +250,8 @@ internal class AccessibilityActuator(
                 intent = hit?.activityInfo?.packageName?.let { pm.getLaunchIntentForPackage(it) }
             }
             if (intent == null) return@withContext ActionOutcome(false, "没找到叫「$nameOrPackage」的应用，或它没有桌面图标。")
+            val target = intent.component?.packageName ?: intent.`package`
+            if (target == context.packageName) return@withContext ActionOutcome(false, SelfGuard.REFUSE_LAUNCH)
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             // 明确在主屏启动：这个应用的任务如果还留在某块后台虚拟屏上，不指定的话系统会把它调到那块屏的前台，
             // 主屏上什么都看不到。

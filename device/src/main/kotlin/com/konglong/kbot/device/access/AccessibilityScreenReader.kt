@@ -52,6 +52,12 @@ internal class AccessibilityScreenReader(
         val windows = service.windowsOnAllDisplays.get(displayId).orEmpty()
         val chosen = chooseWindows(windows, screen)
         if (chosen.windows.isEmpty()) return null
+        // kbot 自己的界面不交给模型：既看不到内容，也就没有可以点的编号
+        if (SelfGuard.ownAppShown(chosen.windows.map { it.facts() }, context.packageName)) {
+            val self = SelfGuard.selfSnapshot(target, context.packageName, screen.width(), screen.height(), System.currentTimeMillis())
+            store.put(displayId, NodeStore.Held(self, emptyMap()))
+            return self
+        }
 
         val ui = ArrayList<UiNode>()
         val live = HashMap<Int, AccessibilityNodeInfo>()
@@ -146,4 +152,15 @@ internal class AccessibilityScreenReader(
         const val MAX_DEPTH = 80
         const val READ_ATTEMPTS = 10
     }
+
+}
+
+internal fun android.view.accessibility.AccessibilityWindowInfo.facts(): SelfGuard.Win {
+    val b = Rect().also { getBoundsInScreen(it) }
+    return SelfGuard.Win(
+        isApplication = type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION,
+        layer = layer,
+        left = b.left, top = b.top, right = b.right, bottom = b.bottom,
+        pkg = root?.packageName?.toString(),
+    )
 }

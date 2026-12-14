@@ -64,8 +64,11 @@ class DefaultSensitivityClassifierTest {
     }
 
     @Test
-    fun `过长的文字不判断`() {
-        assertNull(tapKind("这是一段很长很长很长很长的说明文字，里面碰巧提到了删除这个词但它不是按钮"))
+    fun `过长的文字只认付款、删除、账号这类高风险词`() {
+        // 发送、授权这类词在正文里太常见，长文字不按它们判断
+        assertNull(tapKind("这是一段很长很长很长很长的说明文字，里面碰巧提到了发送这个词但它不是按钮"))
+        // 高风险词不能靠把文字写长来躲过检查
+        assertEquals(SensitiveKind.DELETE, tapKind("这是一段很长很长很长很长的说明文字，里面碰巧提到了删除这个词但它不是按钮"))
     }
 
     @Test
@@ -138,7 +141,7 @@ class DefaultSensitivityClassifierTest {
     fun `其他动作不拦`() {
         val s = snapshotOf(button(1, "删除"))
         for (a in listOf(ScreenAction.Back, ScreenAction.Home, ScreenAction.Scroll(ScrollDirection.DOWN), ScreenAction.LaunchApp("x"),
-            ScreenAction.Swipe(0, 0, 1, 1), ScreenAction.LongPress(50, 150))) {
+            ScreenAction.Swipe(0, 0, 1, 1))) {
             assertNull(c.classify(a, s), a.toString())
         }
     }

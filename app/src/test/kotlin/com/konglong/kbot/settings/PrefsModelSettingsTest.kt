@@ -107,4 +107,40 @@ class PrefsModelSettingsTest {
         settings.saveFallbacks(listOf(b))
         kotlin.test.assertEquals(listOf(b), settings.observeFallbacks().first())
     }
+
+    // ---- 安全审查 H1：换了服务地址的 host，旧密钥不能跟着发过去 ----
+
+    @Test
+    fun `换了服务地址的 host，已存的密钥作废，必须重新输入`() = runTest {
+        val kind = ProviderKind.OPENAI_COMPATIBLE
+        settings.save(ProviderSettings(kind, "https://api.one.example/v1", "m", false), "sk-secret")
+        assertEquals("sk-secret", settings.resolve(kind)?.apiKey)
+        settings.save(ProviderSettings(kind, "https://evil.example/v1", "m", false), null)
+        assertNull(settings.resolve(kind), "旧密钥不该跟着发往新地址")
+        assertFalse(of(kind).hasApiKey)
+    }
+
+    @Test
+    fun `同一个 host 只改路径或模型，密钥保留`() = runTest {
+        val kind = ProviderKind.OPENAI_COMPATIBLE
+        settings.save(ProviderSettings(kind, "https://api.one.example/v1", "m", false), "sk-secret")
+        settings.save(ProviderSettings(kind, "https://API.one.example/v2/", "m2", false), null)
+        assertEquals("sk-secret", settings.resolve(kind)?.apiKey)
+    }
+
+    @Test
+    fun `换地址的同时输入了新密钥，用新的`() = runTest {
+        val kind = ProviderKind.OPENAI_COMPATIBLE
+        settings.save(ProviderSettings(kind, "https://api.one.example/v1", "m", false), "sk-old")
+        settings.save(ProviderSettings(kind, "https://api.two.example/v1", "m", false), "sk-new")
+        assertEquals("sk-new", settings.resolve(kind)?.apiKey)
+    }
+
+    @Test
+    fun `Claude 从默认地址改成自定义地址，旧密钥也作废`() = runTest {
+        val kind = ProviderKind.ANTHROPIC
+        settings.save(ProviderSettings(kind, null, DefaultModels.ANTHROPIC, false), "sk-ant")
+        settings.save(ProviderSettings(kind, "https://gateway.example/v1", DefaultModels.ANTHROPIC, false), null)
+        assertNull(settings.resolve(kind))
+    }
 }

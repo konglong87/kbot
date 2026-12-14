@@ -1,5 +1,6 @@
 package com.konglong.kbot.ui.settings
 
+import com.konglong.kbot.settings.PrefsModelSettings
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -68,6 +69,7 @@ fun SettingsScreen(container: AppContainer, nav: Navigator) {
     val fallbacks by vm.fallbacks.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val savedToast = stringResource(R.string.settings_saved_toast)
+    val keyDroppedToast = stringResource(R.string.settings_key_dropped_toast)
     val versionName = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
     }
@@ -91,8 +93,11 @@ fun SettingsScreen(container: AppContainer, nav: Navigator) {
             SectionTitle(R.string.settings_section_models)
             providers.forEach { ui ->
                 ProviderCard(ui, onSave = { baseUrl, model, key ->
+                    val keyDropped = key.isBlank() && ui.settings.hasApiKey &&
+                        PrefsModelSettings.hostOf(ui.settings.baseUrl) != PrefsModelSettings.hostOf(baseUrl) &&
+                        !(ui.settings.kind == com.konglong.kbot.core.model.ProviderKind.OPENAI_COMPATIBLE && ui.settings.baseUrl.isNullOrBlank())
                     vm.save(ui.settings.kind, baseUrl, model, key)
-                    Toast.makeText(context, savedToast, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, if (keyDropped) keyDroppedToast else savedToast, Toast.LENGTH_LONG).show()
                 }, onClearKey = { vm.clearKey(ui.settings.kind) })
             }
             FallbackModelsSection(fallbacks, onAdd = vm::addFallback, onRemove = vm::removeFallback)
