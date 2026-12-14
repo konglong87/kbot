@@ -546,11 +546,12 @@
       h('div', { class: 'dialog', role: 'alertdialog' },
         h('h3', { text: '需要你确认：' + (KIND_LABEL[c.kind] || '敏感操作') }),
         h('p', { class: 'body', text: c.summary }),
+        h('p', { class: 'card-sub', text: '请在手机上确认。出于安全，电脑上不能同意敏感操作，只能拒绝。' }),
         s ? h('p', { class: 'card-sub', text: '来自对话：' + (s.botName ? s.botName + ' · ' : '') + s.title }) : null,
         S.confirms.length > 1 ? h('p', { class: 'card-sub', text: '还有 ' + (S.confirms.length - 1) + ' 个等着' }) : null,
         h('div', { class: 'actions' },
           h('button', { class: 'btn', text: '拒绝', onclick: function () { answer(false); } }),
-          h('button', { class: 'btn primary', text: '同意', onclick: function () { answer(true); } }))));
+          h('button', { class: 'btn primary', text: '知道了，去手机上确认', onclick: function () { removeConfirm(c.requestId); } }))));
     document.body.appendChild(confirmOverlay);
   }
 
@@ -664,7 +665,7 @@
       t.note ? h('div', { class: 'card-note', text: t.note }) : null,
       t.confirmation ? h('div', { class: 'confirm-box', text: t.confirmation.summary }) : null,
       h('div', { class: 'card-actions' },
-        t.confirmation ? h('button', { class: 'btn small primary', text: '同意', onclick: function () { answerFromBoard(t.confirmation.requestId, true); } }) : null,
+        t.confirmation ? h('span', { class: 'card-sub', text: '请在手机上确认' }) : null,
         t.confirmation ? h('button', { class: 'btn small', text: '拒绝', onclick: function () { answerFromBoard(t.confirmation.requestId, false); } }) : null,
         h('button', { class: 'btn small danger', text: '停止', onclick: function () {
           api('/api/sessions/' + encodeURIComponent(s.id) + '/stop', { method: 'POST', body: {} }).then(loadDashboard).catch(function () {});

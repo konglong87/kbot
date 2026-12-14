@@ -106,13 +106,14 @@ class RemoteApi(
         val body = decode<PairRequest>(req)
         return when (val r = auth.pair(body.code, body.name, peer)) {
             is PairResult.Success -> json(PairResponse(r.clientId, r.token))
-            is PairResult.WrongCode -> error(401, "wrong_code", "配对码不对，还能再试 ${r.remainingAttempts} 次")
+            is PairResult.WrongCode -> error(401, "wrong_code", "配对码不对或已过期，还能再试 ${r.remainingAttempts} 次")
             is PairResult.Locked -> HttpResponse(
                 429,
                 ProtocolJson.encodeToString(ErrorBody("locked", "输错次数太多，请 ${r.retryAfterSeconds} 秒后再试", r.retryAfterSeconds)).toByteArray(),
                 JSON,
                 mapOf("Retry-After" to r.retryAfterSeconds.toString()),
             )
+            PairResult.Paused -> error(423, "pairing_paused", "配对失败次数太多，已暂停。请在手机上点「换一个」后再试")
             PairResult.TooManyClients -> error(409, "too_many_clients", "已配对的电脑太多了，请先在手机上移除不用的")
         }
     }
@@ -193,8 +194,9 @@ class RemoteApi(
     private fun resolveConfirmation(requestId: String, req: HttpRequest): HttpResponse {
         val pending = live.pendingConfirmations().firstOrNull { it.id == requestId }
             ?: return error(404, "not_found", "这个确认已经处理过了，或者不存在")
-        val approve = decode<ConfirmRequest>(req).approve
-        runtime().resolveConfirmation(pending.id, if (approve) ConfirmationDecision.APPROVED else ConfirmationDecision.DENIED)
+        // 同意敏感操作只能在手机上做；遥控接口只能拒绝
+        if (decode<ConfirmRequest>(req).approve) return error(403, "approve_on_phone", "请在手机上确认敏感操作")
+        runtime().resolveConfirmation(pending.id, ConfirmationDecision.DENIED)
         return json(OkResponse())
     }
 

@@ -20,12 +20,12 @@ import java.io.File
 sealed interface RemoteState {
     data object Off : RemoteState
     /** 正在局域网里提供服务：[url] 给电脑浏览器打开，[pairingCode] 首次连接时在网页上输入。 */
-    data class Serving(val url: String, val pairingCode: String, val connectedClients: Int) : RemoteState
+    data class Serving(val url: String, val pairingCode: String, val connectedClients: Int, val pairingPaused: Boolean = false) : RemoteState
     data class Error(val message: String) : RemoteState
 }
 
 /** 一台配对过的电脑。 */
-data class RemoteClient(val id: String, val name: String, val pairedAtMillis: Long, val lastSeenAtMillis: Long?)
+data class RemoteClient(val id: String, val name: String, val pairedAtMillis: Long, val lastSeenAtMillis: Long?, val expiresAtMillis: Long? = null)
 
 /**
  * :remote 对外的入口，由 :app 的 AppContainer 构造。构造函数和下面这些公开成员的签名不要改。

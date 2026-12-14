@@ -184,3 +184,94 @@ class FileClientStoreTest {
         dir.deleteRecursively()
     }
 }
+
+/** 令牌有效期、配对码有效期、全局失败暂停、限流表满。 */
+class RemoteAuthHardeningTest {
+    private var now = 1_000_000L
+    private val store = InMemoryClientStore()
+    private fun auth(globalLimit: Int = 10) =
+        RemoteAuth(store, { now }, globalFailureLimit = globalLimit).also { it.load() }
+
+    @Test fun `令牌过期后被拒 必须重新配对`() {
+        val a = auth()
+        val r = assertIs<PairResult.Success>(a.pair(a.pairingCode.value, "x", "ip"))
+        assertEquals(now + RemoteAuth.TOKEN_TTL_MILLIS, a.clients.value.single().expiresAtMillis)
+        now += RemoteAuth.TOKEN_TTL_MILLIS + 1
+        assertNull(a.authenticate(r.token))
+        assertFalse(a.isValidClient(r.clientId))
+        assertTrue(a.clients.value.isEmpty())
+        a.expireCodeIfNeeded()
+        assertIs<PairResult.Success>(a.pair(a.pairingCode.value, "x", "ip"))
+    }
+
+    @Test fun `常用的令牌会自动顺延有效期`() {
+        val a = auth()
+        val r = assertIs<PairResult.Success>(a.pair(a.pairingCode.value, "x", "ip"))
+        repeat(3) {
+            now += RemoteAuth.TOKEN_TTL_MILLIS - 1000
+            assertEquals(r.clientId, a.authenticate(r.token))
+        }
+        assertEquals(now + RemoteAuth.TOKEN_TTL_MILLIS, a.clients.value.single().expiresAtMillis)
+    }
+
+    @Test fun `旧版本存下的没有有效期的记录按最近使用时间补算`() {
+        val token = "old-token"
+        store.save(listOf(StoredClient("1", "旧电脑", RemoteAuth.hash(token), now - 1000, now - 1000)))
+        val a = auth()
+        assertEquals(now - 1000 + RemoteAuth.TOKEN_TTL_MILLIS, a.clients.value.single().expiresAtMillis)
+        assertEquals("1", a.authenticate(token))
+        store.save(listOf(StoredClient("2", "很久没用", RemoteAuth.hash(token), now - 1000, now - 1000)))
+        now += RemoteAuth.TOKEN_TTL_MILLIS
+        assertNull(auth().authenticate(token))
+    }
+
+    @Test fun `配对码 5 分钟过期 旧码不能再用`() {
+        val a = auth()
+        val old = a.pairingCode.value
+        now += RemoteAuth.CODE_TTL_MILLIS - 1
+        assertEquals(old, a.pairingCode.value)
+        now += 1
+        assertIs<PairResult.WrongCode>(a.pair(old, "x", "ip"))
+        assertNotEquals(old, a.pairingCode.value)
+    }
+
+    @Test fun `定时检查会把放太久的配对码换掉`() {
+        val a = auth()
+        val old = a.pairingCode.value
+        now += RemoteAuth.CODE_TTL_MILLIS
+        a.expireCodeIfNeeded()
+        assertNotEquals(old, a.pairingCode.value)
+    }
+
+    @Test fun `全局连续输错到上限后暂停 输对也不行 直到换码`() {
+        val a = auth(globalLimit = 6)
+        repeat(6) { assertIs<PairResult.WrongCode>(a.pair("x", "x", "ip$it")) }
+        assertTrue(a.pairingPaused.value)
+        assertIs<PairResult.Paused>(a.pair(a.pairingCode.value, "x", "ip-new"))
+        // 时间过去、定时换码都不会解除暂停
+        now += RemoteAuth.CODE_TTL_MILLIS * 3
+        a.expireCodeIfNeeded()
+        assertIs<PairResult.Paused>(a.pair(a.pairingCode.value, "x", "ip-new"))
+        a.refreshCode()
+        assertFalse(a.pairingPaused.value)
+        assertIs<PairResult.Success>(a.pair(a.pairingCode.value, "x", "ip-new"))
+    }
+
+    @Test fun `限流表满时仍在锁定期的记录不会被挤掉`() {
+        val l = FailureLimiter({ now }, maxFailures = 1, baseLockMillis = 60_000, maxTracked = 4)
+        repeat(4) { l.recordFailure("locked$it") }
+        // 表里全是锁定中的：新来源被拒绝，老记录一条不少
+        assertTrue(l.lockedForMillis("newcomer") > 0)
+        assertTrue(l.recordFailure("newcomer") > 0)
+        repeat(4) { assertTrue(l.lockedForMillis("locked$it") > 0, "locked$it 被挤掉了") }
+    }
+
+    @Test fun `限流表满时优先淘汰没锁定的旧记录`() {
+        val l = FailureLimiter({ now }, maxFailures = 2, baseLockMillis = 60_000, maxTracked = 4)
+        l.recordFailure("a"); l.recordFailure("a") // a 被锁
+        l.recordFailure("b"); l.recordFailure("c"); l.recordFailure("d")
+        l.recordFailure("e") // 表满，淘汰最旧的未锁定记录 b
+        assertTrue(l.lockedForMillis("a") > 0)
+        assertEquals(2, l.remainingAttempts("b"))
+    }
+}

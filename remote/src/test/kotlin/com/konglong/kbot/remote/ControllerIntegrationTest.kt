@@ -282,6 +282,38 @@ class ControllerIntegrationTest {
         assertEquals(1008, c.closeCode())
     }
 
+    private fun getWithHost(host: String, path: String = "/"): Int =
+        http.newCall(Request.Builder().url(base + path).header("Host", host).build()).execute().use { it.code }
+
+    @Test fun `伪造 Host 的请求一律 403`() {
+        val s = startAndWait()
+        val port = s.url.trimEnd('/').substringAfterLast(':').trimEnd('/')
+        assertEquals(403, getWithHost("evil.example:$port"))
+        assertEquals(403, getWithHost("evil.example"))
+        assertEquals(403, getWithHost("127.0.0.1:1"), "端口不对也不行")
+        assertEquals(403, getWithHost("localhost:$port"), "正式包不认 localhost")
+        assertEquals(403, getWithHost("evil.example:$port", "/api/bots"))
+        assertEquals(200, getWithHost("127.0.0.1:$port"))
+    }
+
+    @Test fun `WebSocket 的 Host 和 Origin 都要是允许的地址`() {
+        val s = startAndWait()
+        val token = pairOk()
+        val port = s.url.trimEnd('/').substringAfterLast(':')
+        // Host 和 Origin 互相一致，但都是别的域名
+        val inbox = LinkedBlockingQueue<String>()
+        val closed = LinkedBlockingQueue<Int>()
+        val req = Request.Builder().url(base.replace("http://", "ws://") + "/ws")
+            .header("Host", "evil.example:$port").header("Origin", "http://evil.example:$port").build()
+        val ws = http.newWebSocket(req, object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) { inbox.add(text) }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { closed.add(response?.code ?: -1) }
+        })
+        ws.send("""{"type":"auth","token":"$token"}""")
+        assertEquals(403, closed.poll(3, TimeUnit.SECONDS))
+        assertNull(inbox.poll(200, TimeUnit.MILLISECONDS))
+    }
+
     @Test fun `来源和 Host 不一致的网页连不上`() {
         startAndWait()
         val token = pairOk()

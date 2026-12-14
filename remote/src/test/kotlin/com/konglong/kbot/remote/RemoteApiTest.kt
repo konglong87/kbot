@@ -236,14 +236,16 @@ class RemoteApiTest {
         live.onEvent(KbotEvent.ConfirmationRequested(ConfirmationRequest(id, session, SensitiveKind.PAYMENT, "要付款 10 元")))
     }
 
-    @Test fun `同意和拒绝确认`() = runTest {
+    @Test fun `遥控接口不能同意敏感操作 只能拒绝`() = runTest {
         val s = sessions.create("b1", "甲")
         requestConfirm(s.id)
         assertTrue(call("GET", "/api/confirmations").text().contains("要付款 10 元"))
-        assertEquals(200, call("POST", "/api/confirmations/c1", body = """{"approve":true}""").status)
-        assertEquals(listOf("c1" to ConfirmationDecision.APPROVED), runtime.resolved)
+        val r = call("POST", "/api/confirmations/c1", body = """{"approve":true}""")
+        assertEquals(403, r.status)
+        assertTrue("approve_on_phone" in r.text())
+        assertTrue(runtime.resolved.isEmpty(), "被拒绝的批准请求不能转给运行时")
         assertEquals(200, call("POST", "/api/confirmations/c1", body = """{"approve":false}""").status)
-        assertEquals(ConfirmationDecision.DENIED, runtime.resolved.last().second)
+        assertEquals(listOf("c1" to ConfirmationDecision.DENIED), runtime.resolved)
     }
 
     @Test fun `不存在或已处理的确认不转发给运行时`() = runTest {

@@ -169,6 +169,7 @@ class HttpResponse(
             409 -> "Conflict"
             413 -> "Payload Too Large"
             414 -> "URI Too Long"
+            423 -> "Locked"
             426 -> "Upgrade Required"
             429 -> "Too Many Requests"
             431 -> "Request Header Fields Too Large"

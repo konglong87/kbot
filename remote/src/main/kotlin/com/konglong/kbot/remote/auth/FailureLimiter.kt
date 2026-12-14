@@ -20,8 +20,16 @@ class FailureLimiter(
     /** 还要锁多久（毫秒）；没被锁返回 0。 */
     @Synchronized
     fun lockedForMillis(source: String): Long {
-        val e = entries[source] ?: return 0
-        return (e.lockedUntil - clock()).coerceAtLeast(0)
+        val now = clock()
+        val e = entries[source] ?: return fullyLockedForMillis(now)
+        return (e.lockedUntil - now).coerceAtLeast(0)
+    }
+
+    /** 表满了、而且每条记录都还在锁定期：新来源不再收，等最早解锁的那条。 */
+    private fun fullyLockedForMillis(now: Long): Long {
+        if (entries.size < maxTracked) return 0
+        val earliest = entries.values.minOf { it.lockedUntil }
+        return (earliest - now).coerceAtLeast(0)
     }
 
     /** 记一次失败，返回这次之后该来源被锁的毫秒数（没锁返回 0）。 */
@@ -29,6 +37,10 @@ class FailureLimiter(
     fun recordFailure(source: String): Long {
         val now = clock()
         prune(now)
+        if (source !in entries) {
+            val full = fullyLockedForMillis(now)
+            if (full > 0) return full
+        }
         val e = entries.getOrPut(source) { Entry() }
         e.touched = now
         e.failures++
@@ -59,7 +71,10 @@ class FailureLimiter(
             // 锁已过期、且很久没动静的记录可以忘掉
             if (e.lockedUntil < now && now - e.touched > maxLockMillis) it.remove()
         }
-        // 还是太多就丢最老的
-        while (entries.size >= maxTracked) entries.remove(entries.keys.first())
+        // 还是太多就丢最老的、没在锁定期的；全在锁定期就一条都不丢（由调用方拒绝新来源）
+        if (entries.size >= maxTracked) {
+            val victim = entries.entries.firstOrNull { it.value.lockedUntil <= now }
+            if (victim != null) entries.remove(victim.key)
+        }
     }
 }

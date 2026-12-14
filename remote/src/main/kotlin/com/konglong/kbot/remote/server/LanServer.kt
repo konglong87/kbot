@@ -57,6 +57,9 @@ class LanServer(
     private val active = AtomicInteger(0)
     private var job: Job? = null
 
+    /** 允许的 Host 头（小写）：只有服务实际监听的 `<地址>:<端口>`，调试包再加本机回环；防止别的域名指到手机上来。 */
+    @Volatile private var allowedHosts: Set<String> = emptySet()
+
     /** 开始监听，返回实际端口。[preferredPort] 被占用就退而求其次用系统分配的随机端口。 */
     @Synchronized
     fun start(address: InetAddress, preferredPort: Int): Int {
@@ -64,6 +67,9 @@ class LanServer(
         val main = bind(address, preferredPort) ?: bind(address, 0) ?: throw IOException("无法监听端口")
         listeners += main
         val port = main.localPort
+        val hosts = mutableSetOf("${hostLiteral(address)}:$port")
+        if (listenLoopback) hosts += listOf("127.0.0.1:$port", "localhost:$port")
+        allowedHosts = hosts
         if (listenLoopback && !address.isLoopbackAddress) {
             bind(InetAddress.getByName("127.0.0.1"), port)?.let { listeners += it }
         }
@@ -140,6 +146,10 @@ class LanServer(
                 return
             }
             served++
+            if (req.headers["host"]?.lowercase() !in allowedHosts) {
+                errorResponse(403, "不认识这个访问地址").write(output, keepAlive = false)
+                return
+            }
             if (req.isWebSocketUpgrade) {
                 serveWebSocket(socket, req, input, output)
                 return
@@ -152,9 +162,9 @@ class LanServer(
 
     private suspend fun serveWebSocket(socket: Socket, req: HttpRequest, input: BufferedInputStream, output: OutputStream) {
         if (req.path != "/ws") return errorResponse(404, "没有这个接口").write(output, keepAlive = false)
-        // 浏览器发起的连接带 Origin：必须和 Host 一致，挡住别的网页偷偷连过来
+        // 浏览器发起的连接带 Origin：必须和 Host 一致，并且本身也是允许的地址，挡住别的网页偷偷连过来
         val origin = req.headers["origin"]
-        if (origin != null && origin.substringAfter("://", "") != req.headers["host"]) {
+        if (origin != null && (origin.substringAfter("://", "") != req.headers["host"] || origin.substringAfter("://", "").lowercase() !in allowedHosts)) {
             return errorResponse(403, "来源不被允许").write(output, keepAlive = false)
         }
         val handshake = try {
@@ -266,6 +276,9 @@ class LanServer(
         ProtocolJson.encodeToString(ErrorBody("bad_request", message)).toByteArray(Charsets.UTF_8),
         RemoteApi.JSON,
     )
+
+    private fun hostLiteral(a: InetAddress): String =
+        a.hostAddress.orEmpty().substringBefore('%').lowercase().let { if (it.contains(':')) "[$it]" else it }
 
     companion object {
         const val MAX_REQUESTS_PER_CONNECTION = 500

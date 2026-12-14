@@ -13,6 +13,8 @@ data class StoredClient(
     val tokenHash: String,
     val pairedAtMillis: Long,
     val lastSeenAtMillis: Long? = null,
+    /** 令牌有效期的终点；旧版本存下的记录没有这个字段，按最近一次使用时间补算。 */
+    val expiresAtMillis: Long? = null,
 )
 
 interface ClientStore {
