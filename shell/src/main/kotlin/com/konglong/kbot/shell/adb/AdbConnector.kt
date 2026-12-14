@@ -17,6 +17,8 @@ class AdbConnectException(val reason: Reason, message: String, cause: Throwable?
         /** 设备不认识我们的公钥：配对记录被撤销了。 */
         NOT_AUTHORIZED,
         PROTOCOL,
+        /** 目标不是本机地址：只允许连本机的 adbd。 */
+        NOT_LOCAL,
     }
 }
 
@@ -25,6 +27,7 @@ class AdbConnector(private val identity: AdbIdentity) {
 
     suspend fun connect(host: String, port: Int, scope: CoroutineScope, onClosed: (Throwable?) -> Unit): AdbSession =
         withContext(Dispatchers.IO) {
+            if (!LocalAddress.isLocal(host)) throw AdbConnectException(AdbConnectException.Reason.NOT_LOCAL, "不连接非本机地址")
             val plain = Socket()
             try {
                 try {

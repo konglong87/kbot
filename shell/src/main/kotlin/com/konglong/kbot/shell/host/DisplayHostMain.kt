@@ -104,11 +104,13 @@ internal class HostServer(private val token: String, private val stamp: String) 
 
     private fun handle(socket: Socket) {
         socket.use { s ->
-            s.soTimeout = 30_000
+            // 认证前只给很短的时间，免得没认证的连接长期占着线程
+            s.soTimeout = 3_000
             val input = DataInputStream(s.getInputStream().buffered())
             val out = DataOutputStream(s.getOutputStream().buffered())
             try {
-                val req = HostWire.readRequest(input, token) ?: return
+                val req = HostWire.readRequest(input, out, token) ?: return
+                s.soTimeout = 30_000
                 try {
                     dispatch(req, out)
                 } catch (e: Throwable) {
