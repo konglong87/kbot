@@ -3,7 +3,7 @@
     <string name="remote_title">电脑端遥控</string>
     <string name="remote_back">返回</string>
     <string name="remote_warning_title">只在可信的网络里打开</string>
-    <string name="remote_warning_body">打开后，同一个 Wi‑Fi 里知道配对码的人都能连上你的手机，看到对话并让 bot 操作手机。家里或自己的热点没问题；咖啡厅、公司访客网络、公共 Wi‑Fi 请不要打开。用完记得关。</string>
+    <string name="remote_warning_body">打开后，同一个 Wi‑Fi 里知道配对码的人都能连上你的手机，看到对话并让 bot 操作手机。家里或自己的热点没问题；咖啡厅、公司访客网络、公共 Wi‑Fi 请不要打开。用完记得关。电脑和手机之间是明文 HTTP，同一网络里能抓包的人能看到传输的内容，包括配对后的令牌。</string>
     <string name="remote_switch">开启电脑端遥控</string>
     <string name="remote_switch_off_desc">关闭时手机不会对外提供任何服务。</string>
     <string name="remote_switch_on_desc">已开启，只在当前 Wi‑Fi 里可用。离开 Wi‑Fi 会自动关闭。</string>
@@ -11,13 +11,16 @@
     <string name="remote_copy">复制</string>
     <string name="remote_copied">地址已复制</string>
     <string name="remote_code">配对码</string>
-    <string name="remote_code_hint">首次连接时在网页上输入。每个配对码只能用一次，用掉后会自动换新。</string>
+    <string name="remote_code_hint">首次连接时在网页上输入。每个配对码只能用一次，5 分钟没人用会自动换新。敏感操作只能在手机上同意。</string>
     <string name="remote_refresh_code">换一个</string>
     <string name="remote_online">现在有 %1$d 个网页连着</string>
     <string name="remote_paired_title">已配对的电脑</string>
     <string name="remote_paired_empty">还没有配对过的电脑。</string>
     <string name="remote_paired_at">%1$s 配对</string>
     <string name="remote_last_seen">最近一次 %1$s</string>
+    <string name="remote_expires">有效期到 %1$s，使用会自动顺延</string>
+    <string name="remote_paused">输错次数太多，已暂停配对。点「换一个」恢复。</string>
+    <string name="remote_just_paired">电脑「%1$s」刚刚完成配对</string>
     <string name="remote_never_seen">还没连过</string>
     <string name="remote_revoke">移除</string>
     <string name="remote_revoke_title">移除这台电脑？</string>

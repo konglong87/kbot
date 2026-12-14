@@ -133,7 +133,14 @@ internal class RemoteController(
             }
         }
         serveScope.launch {
-            combine(auth.pairingCode, hub.count) { code, n -> RemoteState.Serving(url, code, n) }.collect { _state.value = it }
+            // 配对码放满 5 分钟没人用就自动换新
+            while (true) {
+                delay(15_000)
+                auth.expireCodeIfNeeded()
+            }
+        }
+        serveScope.launch {
+            combine(auth.pairingCode, hub.count, auth.pairingPaused) { code, n, paused -> RemoteState.Serving(url, code, n, paused) }.collect { _state.value = it }
         }
         val network = platform.watchNetwork {
             val now = platform.lanAddress()

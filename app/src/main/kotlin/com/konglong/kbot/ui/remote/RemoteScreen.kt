@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +59,15 @@ fun RemoteScreen(container: AppContainer, nav: Navigator) {
     val clients by remote.clients.collectAsStateWithLifecycle()
     var revoking by remember { mutableStateOf<RemoteClient?>(null) }
 
+    // 有新电脑配对成功就在手机上提示一下
+    val context = LocalContext.current
+    val knownIds = remember { mutableSetOf<String>().apply { clients.forEach { add(it.id) } } }
+    LaunchedEffect(clients) {
+        clients.filter { knownIds.add(it.id) }.forEach {
+            Toast.makeText(context, context.getString(R.string.remote_just_paired, it.name), Toast.LENGTH_LONG).show()
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -78,7 +88,7 @@ fun RemoteScreen(container: AppContainer, nav: Navigator) {
             SwitchCard(state, onToggle = { on -> if (on) remote.startServing() else remote.stopServing() })
             (state as? RemoteState.Serving)?.let { serving ->
                 AddressCard(serving.url)
-                CodeCard(serving.pairingCode, serving.connectedClients, onRefresh = remote::refreshPairingCode)
+                CodeCard(serving.pairingCode, serving.connectedClients, serving.pairingPaused, onRefresh = remote::refreshPairingCode)
             }
             PairedSection(clients, onRevoke = { revoking = it })
         }
@@ -151,7 +161,7 @@ private fun AddressCard(url: String) {
 }
 
 @Composable
-private fun CodeCard(code: String, online: Int, onRefresh: () -> Unit) {
+private fun CodeCard(code: String, online: Int, paused: Boolean, onRefresh: () -> Unit) {
     Card {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.remote_code), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -167,6 +177,7 @@ private fun CodeCard(code: String, online: Int, onRefresh: () -> Unit) {
                 TextButton(onClick = onRefresh) { Text(stringResource(R.string.remote_refresh_code)) }
             }
             Text(stringResource(R.string.remote_code_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (paused) Text(stringResource(R.string.remote_paused), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             Text(stringResource(R.string.remote_online, online), style = MaterialTheme.typography.bodyMedium)
         }
     }
@@ -174,6 +185,7 @@ private fun CodeCard(code: String, online: Int, onRefresh: () -> Unit) {
 
 @Composable
 private fun PairedSection(clients: List<RemoteClient>, onRevoke: (RemoteClient) -> Unit) {
+    val context = LocalContext.current
     Text(stringResource(R.string.remote_paired_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (clients.isEmpty()) {
         Text(stringResource(R.string.remote_paired_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -188,7 +200,8 @@ private fun PairedSection(clients: List<RemoteClient>, onRevoke: (RemoteClient) 
                         Text(
                             stringResource(R.string.remote_paired_at, DateUtils.getRelativeTimeSpanString(c.pairedAtMillis).toString()) + " · " +
                                 (c.lastSeenAtMillis?.let { stringResource(R.string.remote_last_seen, DateUtils.getRelativeTimeSpanString(it).toString()) }
-                                    ?: stringResource(R.string.remote_never_seen)),
+                                    ?: stringResource(R.string.remote_never_seen)) +
+                                (c.expiresAtMillis?.let { " · " + stringResource(R.string.remote_expires, DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)) } ?: ""),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
