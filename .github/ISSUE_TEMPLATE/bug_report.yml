@@ -1,0 +1,52 @@
+name: 问题反馈 / Bug report
+description: kbot 用起来不对劲 / Something in kbot does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        安全漏洞请不要在这里提，按 SECURITY.md 私下报告。贴日志和截图前，请去掉 API Key 和个人信息。
+        Do not report security issues here (see SECURITY.md). Remove API keys and personal data from logs and screenshots.
+  - type: input
+    id: version
+    attributes:
+      label: kbot 版本 / kbot version
+      placeholder: 0.2.0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 手机型号和 Android 版本 / Device and Android version
+      placeholder: Pixel 8, Android 15
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: 用的模型 / Model in use
+      placeholder: Claude / OpenAI 兼容接口（写模型名，不要写 Key）
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么 / What happened
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望的结果 / Expected
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图 / Logs or screenshots
