@@ -41,6 +41,8 @@ class FakeRuntime : SessionRuntime {
 }
 
 class FakeToolContext(override val sessionId: String = "s-now", override val botId: String = "b1") : ToolContext {
-    override val confirmations = ConfirmationGate { ConfirmationDecision.APPROVED }
+    val asked = mutableListOf<com.konglong.kbot.core.confirm.ConfirmationRequest>()
+    var decision = ConfirmationDecision.APPROVED
+    override val confirmations = ConfirmationGate { r -> asked += r; decision }
     override suspend fun screen(): ScreenController = error("定时工具不碰屏幕")
 }

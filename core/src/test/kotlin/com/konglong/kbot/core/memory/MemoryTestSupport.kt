@@ -45,7 +45,9 @@ fun memoryItem(
 
 class MemoryToolContext(override val botId: String = "b1") : ToolContext {
     override val sessionId = "s1"
-    override val confirmations = ConfirmationGate { error("记忆工具不该要确认") }
+    val asked = mutableListOf<com.konglong.kbot.core.confirm.ConfirmationRequest>()
+    var decision = com.konglong.kbot.core.confirm.ConfirmationDecision.APPROVED
+    override val confirmations = ConfirmationGate { r -> asked += r; decision }
     override suspend fun screen(): ScreenController = error("记忆工具不该碰屏幕")
 }
 
