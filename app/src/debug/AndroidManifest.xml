@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
-        <!-- 只在 debug 包里：测试时用 adb 往剪贴板写中文，模拟器的 input text 打不了中文。 -->
+        <!-- 只在 debug 包里：测试时用 adb 往剪贴板写中文，模拟器的 input text 打不了中文。
+             要求 DUMP 权限：只有 adb shell 能发，普通应用发不了。 -->
         <receiver
             android:name=".debug.DebugClipboardReceiver"
-            android:exported="true" />
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>

@@ -16,9 +16,23 @@ android {
         versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // 发布签名：密钥库和口令只从环境变量读，绝不进仓库。没配时 release 包不签名，装不上，只能用来检查能否编译。
+    val releaseKeystore = System.getenv("KBOT_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("KBOT_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KBOT_KEY_ALIAS")
+                keyPassword = System.getenv("KBOT_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
+            isDebuggable = false
+            if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {

@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
-        <!-- 只在 debug 包里存在：电脑上用 adb 广播驱动配对和命令，方便在模拟器上做端到端验证 -->
+        <!-- 只在 debug 包里存在：电脑上用 adb 驱动配对和命令，方便在模拟器上做端到端验证。
+             要求 DUMP 权限：只有 adb shell 能调用，普通应用调用不了。 -->
         <receiver
             android:name="com.konglong.kbot.shell.debug.ShellDebugReceiver"
-            android:exported="true" />
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
         <activity
             android:name="com.konglong.kbot.shell.debug.PairingDebugActivity"
-            android:exported="true" />
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>
