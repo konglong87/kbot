@@ -1,0 +1,45 @@
+# 隐私说明
+
+中文 · [English](#english)
+
+kbot 没有自己的服务器，也不收集任何使用数据：没有统计、没有崩溃上报、没有广告。你的数据去哪儿，取决于你自己的配置。
+
+## 数据留在哪儿
+
+| 数据 | 存在哪 | 会不会离开手机 |
+|---|---|---|
+| 对话、bot、记忆、技能、定时任务 | 手机本地数据库 | 只有发给模型时才会带上相关内容（见下一节） |
+| 模型 API Key | 手机本地，用 Android Keystore 加密 | 只发给对应的模型服务商做鉴权，不写日志 |
+| 屏幕内容和截图 | 只在任务运行时临时读取 | 会发给模型（见下一节） |
+
+## 什么会发给模型服务商
+
+bot 工作时，kbot 会把这些内容发给**你在设置里配置的模型服务商**（例如 Anthropic，或你填的 OpenAI 兼容接口）：
+
+- 你发的消息和图片；
+- bot 操作手机时读到的屏幕文字和截图——屏幕上有什么就可能发出去什么，包括别的 App 里的聊天、订单、通知等；
+- 这个 bot 用到的记忆和技能；
+- 如果你建了「收到某个 App 的通知时触发」的定时任务：只有匹配到的那个 App 的通知标题和正文会被读取，并作为任务内容交给 bot。
+
+这些数据怎么被保存和使用，由模型服务商的隐私政策决定。处理敏感内容前，请先看清你所用服务商的条款。
+
+## 其他
+
+- **语音模式**用的是手机系统自带的语音识别和朗读服务；录音是否离开手机，取决于你的系统和识别服务的设置。
+- **电脑端遥控**默认关闭。打开后，同一个 Wi-Fi 里输入了配对码的浏览器能看到你的对话、让 bot 操作手机。连接走局域网，不经过任何外部服务器，目前没有加密，只在可信的网络里打开。
+- **无线调试（shell 权限）**只在你主动配对后使用，用于在后台虚拟屏里操作和注入输入。
+
+## 使用风险
+
+kbot 会替你点击、输入、打开 App。付款、发消息、删除这类敏感操作会先请你确认，但模型仍然可能看错、点错。请在你能承担后果的场景里使用；不要在无人看管时让它处理钱和重要账号。部分 App 的用户协议不允许自动化操作，使用前请自行确认，由此产生的后果由使用者自己承担。
+
+---
+
+## English
+
+kbot has no servers of its own and collects no usage data: no analytics, no crash reporting, no ads.
+
+- Conversations, bots, memories, skills and automations stay in a local database on the phone. API keys are encrypted with Android Keystore and are sent only to the matching model provider.
+- While a bot works, kbot sends your messages and images, the screen text and screenshots it reads (whatever is on screen, including other apps), and the bot's memories and skills to **the model provider you configured**. For notification-triggered automations, only the title and text of matching apps' notifications are read and handed to the bot. The provider's own privacy policy governs that data.
+- Voice mode uses the system speech recognizer and text-to-speech. The desktop remote is off by default; when on, any browser on the same Wi-Fi that enters the pairing code can see conversations and drive the phone, over plain HTTP on the local network. Wireless-debugging shell access is used only after you pair it yourself.
+- kbot taps and types for you. Sensitive actions ask first, but the model can still misread the screen. Some apps forbid automation in their terms; you are responsible for how you use it.

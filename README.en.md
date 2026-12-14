@@ -58,6 +58,18 @@ Virtual screen, remote control and fallback models: see **[Install & set up](doc
 
 Next up: a Feishu bot entry point and real-device tuning.
 
----
+## Privacy and safety
 
-Your keys stay encrypted on your phone — never uploaded, never logged.
+kbot has no servers of its own and collects no usage data; your keys stay encrypted on your phone — never uploaded, never logged. While a bot works, your messages and the screen content and screenshots it reads are sent to the model provider you configured. See [Privacy](PRIVACY.md).
+
+kbot taps and types for you, and the model can still misread the screen; do not leave it unattended with money or important accounts. Some apps forbid automation in their terms — check before you use it.
+
+Report security issues privately as described in [SECURITY.md](SECURITY.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[Apache-2.0](LICENSE)
