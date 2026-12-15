@@ -139,9 +139,6 @@ internal class RemoteController(
                 auth.expireCodeIfNeeded()
             }
         }
-        serveScope.launch {
-            combine(auth.pairingCode, hub.count, auth.pairingPaused) { code, n, paused -> RemoteState.Serving(url, code, n, paused) }.collect { _state.value = it }
-        }
         val network = platform.watchNetwork {
             val now = platform.lanAddress()
             if (now == null || now.hostAddress != address.hostAddress) {
@@ -153,6 +150,11 @@ internal class RemoteController(
         // 注册监听到登记完成之间 Wi‑Fi 如果变了，补一次检查
         if (platform.lanAddress()?.hostAddress != address.hostAddress) {
             stopInternal(RemoteState.Error("Wi‑Fi 已断开或更换，电脑端遥控已自动关闭"))
+            return
+        }
+        // 监听、保活、登记都就位之后才对外显示「已开启」，中间不会漏掉 Wi‑Fi 变化
+        serveScope.launch {
+            combine(auth.pairingCode, hub.count, auth.pairingPaused) { code, n, paused -> RemoteState.Serving(url, code, n, paused) }.collect { _state.value = it }
         }
     }
 

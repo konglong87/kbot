@@ -42,8 +42,11 @@ class FakePlatform(var address: InetAddress? = InetAddress.getByName("127.0.0.1"
     var onChanged: (() -> Unit)? = null
     var keepAlive: String? = null
     var keepAliveStops = 0
+    /** 模拟系统注册网络监听比较慢。 */
+    var watchDelayMillis = 0L
     override fun lanAddress() = address
     override fun watchNetwork(onChanged: () -> Unit): AutoCloseable {
+        if (watchDelayMillis > 0) Thread.sleep(watchDelayMillis)
         this.onChanged = onChanged
         return AutoCloseable { this.onChanged = null }
     }
@@ -171,6 +174,13 @@ class ControllerIntegrationTest {
         startAndWait()
         platform.onChanged!!.invoke()
         assertTrue(controller.state.value is RemoteState.Serving)
+    }
+
+    @Test fun `显示已开启时 Wi-Fi 监听和保活都已就位`() {
+        platform.watchDelayMillis = 300
+        startAndWait()
+        assertTrue(platform.onChanged != null, "Serving 发布时还没注册 Wi‑Fi 监听")
+        assertTrue(platform.keepAlive != null, "Serving 发布时还没开保活")
     }
 
     @Test fun `重复打开不会起两个服务`() {
