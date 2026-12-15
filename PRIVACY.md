@@ -26,7 +26,7 @@ bot 工作时，kbot 会把这些内容发给**你在设置里配置的模型服
 ## 其他
 
 - **语音模式**用的是手机系统自带的语音识别和朗读服务；录音是否离开手机，取决于你的系统和识别服务的设置。
-- **电脑端遥控**默认关闭。打开后，同一个 Wi-Fi 里输入了配对码的浏览器能看到你的对话、让 bot 操作手机。连接走局域网，不经过任何外部服务器，目前没有加密，只在可信的网络里打开。
+- **电脑端遥控**默认关闭。打开后，同一个 Wi-Fi 里输入了配对码的浏览器能看到你的对话、让 bot 操作手机；付款、发消息这类敏感操作只能在手机上同意，网页上只能拒绝。配对码 5 分钟过期，配对过的浏览器 30 天不用就要重新配对。连接走局域网，不经过任何外部服务器，目前没有加密，只在可信的网络里打开。
 - **无线调试（shell 权限）**只在你主动配对后使用，用于在后台虚拟屏里操作和注入输入。
 
 ## 使用风险
@@ -41,5 +41,5 @@ kbot has no servers of its own and collects no usage data: no analytics, no cras
 
 - Conversations, bots, memories, skills and automations stay in a local database on the phone. API keys are encrypted with Android Keystore and are sent only to the matching model provider.
 - While a bot works, kbot sends your messages and images, the screen text and screenshots it reads (whatever is on screen, including other apps), and the bot's memories and skills to **the model provider you configured**. For notification-triggered automations, only the title and text of matching apps' notifications are read and handed to the bot. The provider's own privacy policy governs that data.
-- Voice mode uses the system speech recognizer and text-to-speech. The desktop remote is off by default; when on, any browser on the same Wi-Fi that enters the pairing code can see conversations and drive the phone, over plain HTTP on the local network. Wireless-debugging shell access is used only after you pair it yourself.
+- Voice mode uses the system speech recognizer and text-to-speech. The desktop remote is off by default; when on, any browser on the same Wi-Fi that enters the pairing code can see conversations and drive the phone, over plain HTTP on the local network. Sensitive actions can only be approved on the phone; the pairing code expires after 5 minutes and a paired browser must pair again after 30 days without use. Wireless-debugging shell access is used only after you pair it yourself.
 - kbot taps and types for you. Sensitive actions ask first, but the model can still misread the screen. Some apps forbid automation in their terms; you are responsible for how you use it.
