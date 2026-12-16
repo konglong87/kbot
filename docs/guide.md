@@ -6,11 +6,12 @@
 
 需要 Android 11 及以上。
 
-1. 到仓库的 [Releases](../../../releases) 下载最新的 `kbot-<版本>.apk`。
-2. 在手机上打开安装，允许「安装未知来源的应用」。
-3. 现在是 debug 签名的预览包，以后换成正式签名时要先卸载旧版。
+目前还没有签名的正式安装包，请从源码打包：
 
-也可以从源码打包：`./scripts/check.sh`，产物在 `app/build/outputs/apk/debug/`。
+1. 装好 JDK 17 和 Android SDK，在仓库根目录运行 `./scripts/check.sh`。
+2. 把 `app/build/outputs/apk/debug/` 里的 apk 装到手机上，允许「安装未知来源的应用」。
+
+签名的正式包发布后会放在 [Releases](../../../releases)。从 debug 包换到正式包时要先卸载旧版。
 
 ## 1. 配模型
 

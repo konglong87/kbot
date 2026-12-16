@@ -43,7 +43,7 @@
 
 ## Quick start
 
-1. Download `kbot-0.2.0.apk` from [Releases](../../releases) and install it (Android 11+).
+1. Build from source and install (Android 11+): run `./scripts/check.sh` and install the apk from `app/build/outputs/apk/debug/`. No signed release yet.
 2. In Settings, add an API key for one provider (or start with the demo model), then enable the phone-control permissions.
 3. Start a conversation and ask 小满: 「打开设置，点「显示」，把「深色主题」打开」 (open Settings, tap Display, turn Dark theme on).
 

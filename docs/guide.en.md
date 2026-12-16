@@ -6,11 +6,12 @@
 
 Requires Android 11 or later.
 
-1. Download the latest `kbot-<version>.apk` from [Releases](../../../releases).
-2. Open it on your phone and allow installing from unknown sources.
-3. Current builds are debug-signed previews; uninstall the old one when a release-signed build ships.
+There is no signed release yet, so build from source:
 
-Or build from source: `./scripts/check.sh`, output in `app/build/outputs/apk/debug/`.
+1. Install JDK 17 and the Android SDK, then run `./scripts/check.sh` in the repository root.
+2. Install the apk from `app/build/outputs/apk/debug/` on your phone and allow installing from unknown sources.
+
+Signed releases will be published under [Releases](../../../releases). Uninstall the debug build before installing a signed one.
 
 ## 1. Models
 

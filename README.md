@@ -43,7 +43,7 @@
 
 ## 快速开始
 
-1. 从 [Releases](../../releases) 下载 `kbot-0.2.0.apk` 安装（Android 11+）。
+1. 从源码打包并安装（Android 11+）：运行 `./scripts/check.sh`，装 `app/build/outputs/apk/debug/` 里的 apk。签名的正式包还没发布。
 2. 「设置」里填一家模型的 Key（没有也可以先用演示模型），再打开「手机操作权限」。
 3. 新建对话，对小满说：「打开设置，点「显示」，把「深色主题」打开」。
 
