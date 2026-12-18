@@ -24,6 +24,7 @@ import kotlinx.coroutines.withContext
 internal class AccessibilityScreenReader(
     private val context: Context,
     private val store: NodeStore,
+    private val requiredPackage: String? = null,
 ) : ScreenReader {
 
     override suspend fun read(target: DisplayTarget): ScreenSnapshot = withContext(Dispatchers.Default) {
@@ -64,6 +65,7 @@ internal class AccessibilityScreenReader(
         var pkg: String? = null
         for (w in chosen.windows) {
             val root = w.root ?: continue
+            if (requiredPackage != null && root.packageName?.toString() != requiredPackage) continue
             if (pkg == null && w.type == AccessibilityWindowInfo.TYPE_APPLICATION) pkg = root.packageName?.toString()
             walk(root, null, 0, screen, ui, live)
         }

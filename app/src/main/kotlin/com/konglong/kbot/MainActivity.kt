@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = nav.backStack.size > 1) { nav.pop() }
                 val back = { nav.pop(); Unit }
                 when (val route = nav.current) {
+                    Route.Live -> com.konglong.kbot.ui.live.LiveScreen(container, nav)
                     Route.Sessions -> SessionListScreen(container, nav)
                     Route.Bots -> BotListScreen(container, nav)
                     is Route.BotEdit -> BotEditScreen(container, nav, route.botId)

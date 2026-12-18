@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateListOf
 /** 应用里的页面。新页面在这里加，由技术负责人维护。 */
 sealed interface Route {
     data object Sessions : Route
+    data object Live : Route
     data object Bots : Route
     /** botId 为 null 表示新建。 */
     data class BotEdit(val botId: String?) : Route
