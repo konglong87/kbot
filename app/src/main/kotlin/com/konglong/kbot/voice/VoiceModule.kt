@@ -123,6 +123,7 @@ class VoiceModule(context: Context) : VoiceEngine {
                     override fun onEvent(eventType: Int, params: Bundle?) {}
 
                     override fun onPartialResults(partialResults: Bundle?) {
+                        if (!cont.isActive) return
                         val text = best(partialResults) ?: return
                         _listenState.value = ListenState.Partial(text)
                     }

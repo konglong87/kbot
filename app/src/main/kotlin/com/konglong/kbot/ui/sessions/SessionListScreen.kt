@@ -2,6 +2,7 @@
 
 package com.konglong.kbot.ui.sessions
 
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Dashboard
 import com.konglong.kbot.core.session.DisplayMode
 import androidx.compose.material3.Surface
@@ -130,13 +131,20 @@ fun SessionListScreen(container: AppContainer, nav: Navigator) {
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            FilterChip(
-                selected = showArchived,
-                onClick = { vm.setShowArchived(!showArchived) },
-                label = { Text(stringResource(R.string.sessions_show_archived)) },
-                leadingIcon = if (showArchived) ({ Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) }) else null,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                FilterChip(
+                    selected = showArchived,
+                    onClick = { vm.setShowArchived(!showArchived) },
+                    label = { Text(stringResource(R.string.sessions_show_archived)) },
+                    leadingIcon = if (showArchived) ({ Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) }) else null,
+                )
+                androidx.compose.material3.FilledTonalButton(onClick = { nav.push(Route.Live) }) {
+                    Icon(Icons.Filled.GraphicEq, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("KBot Live")
+                }
+            }
             val list = rows
             when {
                 list == null -> Unit
