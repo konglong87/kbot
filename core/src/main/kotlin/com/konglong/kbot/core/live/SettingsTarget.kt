@@ -8,6 +8,7 @@ import com.konglong.kbot.core.tool.ToolContext
 import com.konglong.kbot.core.tool.ToolRegistry
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -31,6 +32,7 @@ object DarkTheme {
 
 /** 最后一跳只允许通过已复核的原生控件执行，禁用通用手势回退。 */
 interface SettingsAccess {
+    val changes: StateFlow<Long>
     suspend fun read(): ScreenSnapshot
     suspend fun click(snapshot: ScreenSnapshot, node: UiNode, beforeDispatch: () -> Unit): ActionOutcome
 }
@@ -39,7 +41,9 @@ class SettingsTarget(
     private val access: SettingsAccess,
     private val arbiter: DisplayArbiter,
     private val tools: ToolRegistry,
+    trace: (String) -> Unit = {},
 ) : LiveTarget {
+    private val context = ScreenContextEngine(access.changes, trace)
     private val owner = "live-${UUID.randomUUID()}"
 
     override suspend fun locate() = onMainScreen { DarkTheme.node(access.read())?.let(DarkTheme::anchor) }
@@ -47,7 +51,14 @@ class SettingsTarget(
     override suspend fun change(anchor: SwitchAnchor, beforeDispatch: () -> Unit): Boolean = onMainScreen {
         val first = DarkTheme.node(access.read()) ?: return@onMainScreen false
         if (DarkTheme.anchor(first) != anchor) return@onMainScreen false
-        val guarded = object : ScreenController {
+        val guarded = object : VerifiedScreenController {
+            private var dispatchedAt: Long? = null
+            override suspend fun awaitVerifiedScreen(): ScreenSnapshot? {
+                val revision = dispatchedAt ?: return null
+                return context.awaitVerified(revision, access::read) { sample ->
+                    DarkTheme.node(sample)?.let(DarkTheme::anchor) == anchor.copy(enabled = !anchor.enabled)
+                }
+            }
             private var last: ScreenSnapshot? = null
             override val target = DisplayTarget.Main
             override suspend fun screenshot() = null
@@ -57,7 +68,10 @@ class SettingsTarget(
                 val node = DarkTheme.node(snapshot) ?: return ActionOutcome(false)
                 if (action != ScreenAction.TapNode(node.id) || DarkTheme.anchor(node) != anchor) return ActionOutcome(false)
                 currentCoroutineContext().ensureActive()
-                return access.click(snapshot, node, beforeDispatch)
+                return access.click(snapshot, node) {
+                    dispatchedAt = context.revision
+                    beforeDispatch()
+                }
             }
         }
         val ctx = object : ToolContext {

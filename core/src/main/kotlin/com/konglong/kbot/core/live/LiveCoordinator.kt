@@ -39,12 +39,16 @@ class LiveCoordinator(
     private var work: Job? = null
     private var generation = 0L
     private var dispatched = false
+    private var startedAt = clock()
+    private var dispatchAt: Long? = null
 
     fun accept(intent: LiveIntent) {
         trace("intent=${intent.javaClass.simpleName}")
         if (intent == LiveIntent.Stop) return stop()
         if (intent == LiveIntent.Status && current.value.busy) return
         if (dispatched) return stop()
+        startedAt = clock()
+        dispatchAt = null
         val previous = work
         val id = ++generation
         previous?.cancel()
@@ -91,6 +95,7 @@ class LiveCoordinator(
         val accepted = target.change(found) {
             if (id != generation || dispatched) error("invalid dispatch")
             dispatched = true
+            dispatchAt = clock()
             publish(LivePhase.VERIFYING, "正在核实开关状态…")
         }
         checkCurrent(id)
@@ -133,7 +138,9 @@ class LiveCoordinator(
     }
 
     private fun publish(phase: LivePhase, text: String, mark: Bounds? = null, enabled: Boolean? = null) {
-        trace("turn=$generation phase=$phase")
+        val now = clock()
+        val verify = dispatchAt?.let { " dispatchMs=${now - it}" }.orEmpty()
+        trace("turn=$generation phase=$phase elapsedMs=${now - startedAt}$verify")
         current.value = LiveState(phase, text, mark, enabled)
     }
 

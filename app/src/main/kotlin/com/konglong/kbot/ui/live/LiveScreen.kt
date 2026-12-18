@@ -68,7 +68,7 @@ fun LiveScreen(container: AppContainer, nav: Navigator) {
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, turn) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) turn.close()
+            if (event == Lifecycle.Event.ON_STOP) turn.pause()
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer); turn.close() }
@@ -179,7 +179,7 @@ private fun SettingsEntry(container: AppContainer, nav: Navigator, granted: Bool
     Button(modifier = Modifier.fillMaxWidth(), enabled = !starting && (!connected || !useMic || granted), onClick = {
         if (!connected) nav.push(Route.DeviceSetup) else scope.launch {
             starting = true
-            practice.close()
+            practice.pause()
             try { container.live.open(activity, useMic) } finally { starting = false }
         }
     }) { Text(if (!connected) "设置无障碍权限" else if (starting) "正在开启…" else "打开显示设置并启动 Live") }

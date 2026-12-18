@@ -105,7 +105,7 @@ class LiveHost(private val app: Context, private val arbiter: DisplayArbiter, pr
         ))
         // 使用短生命周期工具实例，避免把设置页快照留在全局工具缓存。
         val tools = ToolRegistry(PhoneTools.create(classifier, app.packageName))
-        val target = SettingsTarget(overlay.settings, arbiter, tools)
+        val target = SettingsTarget(overlay.settings, arbiter, tools) { Log.d(TAG, it) }
         turn = LiveInteraction(this, target, VoiceModule(app), SystemClock::elapsedRealtime) { Log.d(TAG, it) }
         var render: Job? = null
         try {
@@ -131,18 +131,23 @@ class LiveHost(private val app: Context, private val arbiter: DisplayArbiter, pr
     }
 
     private suspend fun monitor(overlay: LiveOverlay, turn: LiveInteraction) {
-        var misses = 0
+        var missingSince: Long? = null
+        val changes = overlay.settings.changes
+        var seen = changes.value
         while (overlay.connected()) {
-            delay(POLL_MS)
+            withTimeoutOrNull(POLL_MS) { changes.first { it != seen } }
+            seen = changes.value
             if (!overlay.connected()) break
             val state = turn.state.value
             if (!overlay.inSettings()) {
                 // 切换深色主题会重建设置窗口。只给已经派发、正在复核的动作留出重建时间。
-                if (state.phase != LivePhase.VERIFYING || ++misses >= MAX_REBUILD_POLLS) break
+                val now = SystemClock.elapsedRealtime()
+                val start = missingSince ?: now.also { missingSince = it }
+                if (state.phase != LivePhase.VERIFYING || now - start >= REBUILD_MS) break
                 Log.d(TAG, "verify=window_rebuilding")
                 continue
             }
-            misses = 0
+            missingSince = null
             if (state.mark?.let { !overlay.stillAt(it) } == true) {
                 Log.d(TAG, "anchor=invalidated")
                 turn.send(LiveIntent.Stop)
@@ -151,7 +156,7 @@ class LiveHost(private val app: Context, private val arbiter: DisplayArbiter, pr
     }
 
     private companion object {
-        const val MAX_REBUILD_POLLS = 6
+        const val REBUILD_MS = 1_500L
         const val POLL_MS = 250L
         const val START_TIMEOUT_MS = 5_000L
         const val SESSION_MS = 5 * 60_000L

@@ -6,6 +6,7 @@ import com.konglong.kbot.core.model.ContentBlock
 import com.konglong.kbot.core.screen.ActionOutcome
 import com.konglong.kbot.core.screen.DisplayTarget
 import com.konglong.kbot.core.screen.ScreenAction
+import com.konglong.kbot.core.screen.VerifiedScreenController
 import com.konglong.kbot.core.screen.ScreenController
 import com.konglong.kbot.core.screen.ScreenSnapshot
 import com.konglong.kbot.core.screen.ScrollDirection
@@ -231,7 +232,9 @@ internal class PhoneToolkit(
 
         if (action is ScreenAction.LaunchApp) delay(config.launchExtraMillis)
         val after = try {
-            settle(screen)
+            if (screen is VerifiedScreenController) {
+                screen.awaitVerifiedScreen() ?: return ToolResult.error("动作已派发，未能复核结果。请检查屏幕，不要重复操作。")
+            } else settle(screen)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
