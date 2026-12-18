@@ -105,6 +105,11 @@ interface ScreenController {
     suspend fun screenshot(): Screenshot?
 }
 
+/** 只有具备明确后置条件的控制器可替代通用稳定等待，失败返回 null，不能补发点击。 */
+interface VerifiedScreenController : ScreenController {
+    suspend fun awaitVerifiedScreen(): ScreenSnapshot?
+}
+
 class CompositeScreenController(
     override val target: DisplayTarget,
     private val reader: ScreenReader,

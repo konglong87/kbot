@@ -65,6 +65,7 @@ class LiveOverlay private constructor(
         position.gravity = Gravity.CENTER_HORIZONTAL or (if (bottom) Gravity.BOTTOM else Gravity.TOP)
         position.width = (screen.width() - dp(28)).coerceIn(dp(100), dp(385))
         if (!attached) {
+            service.observeSettings(true)
             wm.addView(ink, params(LayoutParams.MATCH_PARENT).apply {
                 flags = flags or LayoutParams.FLAG_NOT_TOUCHABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 gravity = Gravity.TOP or Gravity.START
@@ -85,6 +86,7 @@ class LiveOverlay private constructor(
     fun hide() {
         listOf(panel, ink).forEach { view -> if (view.parent != null) runCatching { wm.removeViewImmediate(view) } }
         attached = false
+        service.observeSettings(false)
     }
 
     private fun row() = LinearLayout(service).also { panel.addView(it, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT) }

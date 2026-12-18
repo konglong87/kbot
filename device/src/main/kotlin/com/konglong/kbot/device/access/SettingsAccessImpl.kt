@@ -13,6 +13,7 @@ import kotlinx.coroutines.ensureActive
 
 /** 真屏 Live 独立的、短生命周期的节点缓存，不覆盖 Agent 正在使用的 NodeStore。 */
 internal class SettingsAccessImpl(private val service: KbotAccessibilityService) : SettingsAccess {
+    override val changes = service.settingsChanges
     private val store = NodeStore()
     private val reader = AccessibilityScreenReader(service, store, DarkTheme.PACKAGE)
     private val keyguard = service.getSystemService(KeyguardManager::class.java)

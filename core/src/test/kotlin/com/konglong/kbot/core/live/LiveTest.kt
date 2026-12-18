@@ -19,6 +19,7 @@ class LiveTest {
     private var mutate = true
     private var sensitive = false
     private val access = object : SettingsAccess {
+        override val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
         override suspend fun read() = screen
         override suspend fun click(snapshot: ScreenSnapshot, node: UiNode, beforeDispatch: () -> Unit): ActionOutcome {
             beforeDispatch()

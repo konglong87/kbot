@@ -14,8 +14,8 @@ class LiveInteraction(
     private val clock: () -> Long,
     private val trace: (String) -> Unit,
 ) {
-    private val coordinator = LiveCoordinator(scope, target, clock, trace)
-    val state = coordinator.state
+    private val session: RealtimeSession = LocalRealtimeSession(LiveCoordinator(scope, target, clock, trace))
+    val state = session.state
     private val recording = MutableStateFlow(false)
     val listening = recording.asStateFlow()
     private val notice = MutableStateFlow<String?>(null)
@@ -28,7 +28,7 @@ class LiveInteraction(
     fun send(intent: LiveIntent) {
         silence()
         notice.value = null
-        coordinator.accept(intent)
+        if (intent == LiveIntent.Stop) session.interrupt() else session.submit(session.beginInput(), intent)
     }
 
     fun toggleMic() {
@@ -40,6 +40,7 @@ class LiveInteraction(
             notice.value = "系统识别不可用，请用按钮或文字。"
             return
         }
+        val ticket = session.beginInput()
         audio = scope.launch {
             trace("mic=start")
             recording.value = true
@@ -57,9 +58,9 @@ class LiveInteraction(
                     notice.value = if (voice.listenState.value is ListenState.Error) "识别暂不可用，请重试或用按钮。" else "没有听清，请再说一次。"
                     return@launch
                 }
-                trace("mic=final")
+                trace("mic=final elapsedMs=${clock() - startedAt}")
                 notice.value = null
-                coordinator.accept(TurnRouter.route(heard))
+                if (!session.submit(ticket, TurnRouter.route(heard))) return@launch
                 val result = state.first { !it.busy }
                 if (result.phase != LivePhase.STOPPED) voice.speak(result.reply)
             } catch (e: CancellationException) {
@@ -80,8 +81,14 @@ class LiveInteraction(
         voice.stopSpeaking()
     }
 
-    fun close() {
+    fun pause() {
         send(LiveIntent.Stop)
+        voice.release()
+    }
+
+    fun close() {
+        silence()
+        session.close()
         voice.release()
         trace("session=closed")
     }
