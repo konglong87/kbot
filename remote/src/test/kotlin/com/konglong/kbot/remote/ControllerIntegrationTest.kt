@@ -191,10 +191,12 @@ class ControllerIntegrationTest {
     }
 
     @Test fun `关掉再打开能正常服务`() {
-        startAndWait()
-        controller.stopServing()
-        startAndWait()
-        get("/").use { assertEquals(200, it.code) }
+        repeat(10) {
+            startAndWait()
+            controller.stopServing()
+            startAndWait()
+            get("/").use { assertEquals(200, it.code) }
+        }
     }
 
     // ---- HTTP ----

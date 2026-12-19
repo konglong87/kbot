@@ -79,24 +79,28 @@ internal class RemoteController(
 
     private var running: Running? = null
     private var starting = false
+    private var startGeneration = 0L
 
     fun load() = auth.load()
 
     fun startServing() {
-        synchronized(lock) {
+        val generation = synchronized(lock) {
             if (running != null || starting) return
             starting = true
+            ++startGeneration
         }
         scope.launch(Dispatchers.IO) {
             try {
-                doStart()
+                doStart(generation)
             } finally {
-                synchronized(lock) { starting = false }
+                synchronized(lock) {
+                    if (startGeneration == generation) starting = false
+                }
             }
         }
     }
 
-    private fun doStart() {
+    private fun doStart(generation: Long) {
         val address = platform.lanAddress()
         if (address == null) {
             _state.value = RemoteState.Error("没有连接 Wi‑Fi，无法开启电脑端遥控")
@@ -146,22 +150,53 @@ internal class RemoteController(
             }
         }
         platform.startKeepAlive(url)
-        synchronized(lock) { running = Running(server, job, network, screenshots) }
-        // 注册监听到登记完成之间 Wi‑Fi 如果变了，补一次检查
+        val session = Running(server, job, network, screenshots)
+        val accepted = synchronized(lock) {
+            if (startGeneration != generation) false
+            else {
+                running = session
+                // Publish Serving only after the startup gate is open. Observers can restart immediately.
+                starting = false
+                true
+            }
+        }
+        if (!accepted) {
+            runCatching { network.close() }
+            job.cancel()
+            server.stop()
+            screenshots.clear()
+            platform.stopKeepAlive()
+            return
+        }
+        // Catch an address change between listener registration and publication.
         if (platform.lanAddress()?.hostAddress != address.hostAddress) {
             stopInternal(RemoteState.Error("Wi‑Fi 已断开或更换，电脑端遥控已自动关闭"))
             return
         }
-        // 监听、保活、登记都就位之后才对外显示「已开启」，中间不会漏掉 Wi‑Fi 变化
+        val published = synchronized(lock) {
+            if (running !== session || startGeneration != generation) false
+            else {
+                _state.value = RemoteState.Serving(url, auth.pairingCode.value, hub.count.value, auth.pairingPaused.value)
+                true
+            }
+        }
+        if (!published) return
+        // Ignore late emissions from a service that was stopped or replaced.
         serveScope.launch {
-            combine(auth.pairingCode, hub.count, auth.pairingPaused) { code, n, paused -> RemoteState.Serving(url, code, n, paused) }.collect { _state.value = it }
+            combine(auth.pairingCode, hub.count, auth.pairingPaused) { code, n, paused -> RemoteState.Serving(url, code, n, paused) }
+                .collect { next -> synchronized(lock) { if (running === session) _state.value = next } }
         }
     }
 
     fun stopServing() = stopInternal(RemoteState.Off)
 
     private fun stopInternal(finalState: RemoteState) {
-        val r = synchronized(lock) { running.also { running = null } }
+        val r = synchronized(lock) {
+            running.also {
+                running = null
+                if (it != null || finalState !is RemoteState.Off) _state.value = finalState
+            }
+        }
         if (r != null) {
             runCatching { r.network.close() }
             r.job.cancel()
@@ -169,7 +204,6 @@ internal class RemoteController(
             r.screenshots.clear()
             platform.stopKeepAlive()
         }
-        if (r != null || finalState !is RemoteState.Off) _state.value = finalState
     }
 
     fun refreshPairingCode() = auth.refreshCode()
