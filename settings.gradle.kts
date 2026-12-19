@@ -10,6 +10,9 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven("https://jitpack.io") {
+            content { includeModule("com.github.gkonovalov.android-vad", "webrtc") }
+        }
     }
 }
 rootProject.name = "kbot"

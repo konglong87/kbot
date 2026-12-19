@@ -51,7 +51,8 @@ internal fun CloudCall(mic: MicPermission, dismiss: () -> Unit) {
         call = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    val session = DuplexCall(QwenCall(id, token), { AndroidDuplexAudio.open() }) { Log.d(TAG, it) }
+                    val trace: (String) -> Unit = { Log.d(TAG, it) }
+                    val session = DuplexCall(QwenCall(id, token), { AndroidDuplexAudio.open(this, trace) }, trace)
                     session.run { phase = it }
                 }
             } catch (e: CancellationException) {

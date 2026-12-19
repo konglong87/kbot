@@ -64,6 +64,7 @@ dependencies {
     implementation(project(":remote"))
 
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.webrtc.vad)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
@@ -75,6 +76,7 @@ dependencies {
     implementation(libs.lifecycle.service)
     debugImplementation(libs.compose.ui.tooling)
 
+    androidTestImplementation(libs.androidx.test.runner)
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.kotlinx.coroutines.test)

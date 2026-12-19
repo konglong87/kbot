@@ -13,6 +13,8 @@ room = "2.7.2"
 junit = "4.13.2"
 
 [libraries]
+androidx-test-runner = { module = "androidx.test:runner", version = "1.6.2" }
+webrtc-vad = { module = "com.github.gkonovalov.android-vad:webrtc", version = "2.0.10" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
