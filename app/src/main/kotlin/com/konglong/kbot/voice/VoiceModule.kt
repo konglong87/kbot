@@ -2,6 +2,9 @@ package com.konglong.kbot.voice
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -40,7 +43,7 @@ sealed interface ListenState {
  * 识别器和朗读引擎都要在主线程上创建和调用，这里统一切到主线程；识别器每次听一句就新建、用完销毁，
  * 朗读引擎懒创建，界面离开时 [release]。
  */
-class VoiceModule(context: Context) : VoiceEngine {
+class VoiceModule(context: Context) : LocalSpeech {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -58,24 +61,43 @@ class VoiceModule(context: Context) : VoiceEngine {
     override fun recognitionAvailable(): Boolean =
         SpeechRecognizer.isRecognitionAvailable(appContext) || onDeviceAvailable()
 
-    private fun onDeviceAvailable() =
-        Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)
+    override fun onDeviceAvailable() =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)
+
+    // 连接耳机不代表它正在输出。只接受与朗读使用相同音频属性的单一有线路由。
+    override fun wiredOutput(): Boolean {
+        return try {
+            val audio = appContext.getSystemService(AudioManager::class.java)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+            when (audio.getAudioDevicesForAttributes(speechAttributes).singleOrNull()?.type) {
+                AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                AudioDeviceInfo.TYPE_USB_HEADSET -> true
+                else -> false
+            }
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
 
     private sealed interface Heard {
         data class Text(val text: String) : Heard
         data class Failed(val issue: RecognitionIssue) : Heard
     }
 
-    override suspend fun listenOnce(): String? = listenLock.withLock {
+    override suspend fun listenOnce() = listen(null)
+
+    override suspend fun listenLocal(onSpeech: () -> Unit) = listen(onSpeech)
+
+    private suspend fun listen(local: (() -> Unit)?): String? = listenLock.withLock {
         withContext(Dispatchers.Main.immediate) {
-            if (!recognitionAvailable()) {
+            if (if (local != null) !onDeviceAvailable() else !recognitionAvailable()) {
                 _listenState.value = ListenState.Error(appContext.getString(R.string.voice_err_unavailable))
                 return@withContext null
             }
             try {
                 _listenState.value = ListenState.Listening
-                var heard = recognize(preferOffline = true)
-                if (heard is Heard.Failed && heard.issue.worthOnlineRetry) heard = recognize(preferOffline = false)
+                var heard = recognize(preferOffline = true, local = local)
+                if (local == null && heard is Heard.Failed && heard.issue.worthOnlineRetry) heard = recognize(preferOffline = false)
                 when (heard) {
                     is Heard.Text -> { _listenState.value = ListenState.Idle; heard.text }
                     is Heard.Failed -> {
@@ -104,10 +126,10 @@ class VoiceModule(context: Context) : VoiceEngine {
     }
 
     /** 在主线程跑一次识别。协程取消时恢复点的 finally 同样在主线程，直接销毁识别器即可。 */
-    private suspend fun recognize(preferOffline: Boolean): Heard {
-        val recognizer = if (SpeechRecognizer.isRecognitionAvailable(appContext)) {
+    private suspend fun recognize(preferOffline: Boolean, local: (() -> Unit)? = null): Heard {
+        val recognizer = if (local == null && SpeechRecognizer.isRecognitionAvailable(appContext)) {
             SpeechRecognizer.createSpeechRecognizer(appContext)
-        } else if (Build.VERSION.SDK_INT >= 33) {
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && onDeviceAvailable()) {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
         } else {
             return Heard.Failed(RecognitionIssue.OTHER)
@@ -116,7 +138,7 @@ class VoiceModule(context: Context) : VoiceEngine {
             return suspendCancellableCoroutine { cont ->
                 recognizer.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {}
-                    override fun onBeginningOfSpeech() {}
+                    override fun onBeginningOfSpeech() { if (cont.isActive) local?.invoke() }
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
                     override fun onEndOfSpeech() {}
@@ -125,6 +147,7 @@ class VoiceModule(context: Context) : VoiceEngine {
                     override fun onPartialResults(partialResults: Bundle?) {
                         if (!cont.isActive) return
                         val text = best(partialResults) ?: return
+                        local?.invoke()
                         _listenState.value = ListenState.Partial(text)
                     }
 
@@ -163,6 +186,7 @@ class VoiceModule(context: Context) : VoiceEngine {
     private var tts: TextToSpeech? = null
     private var ttsInit: CompletableDeferred<Boolean>? = null
     private var utteranceDone: CompletableDeferred<Unit>? = null
+    private var firstUtteranceId: String? = null
     private var lastUtteranceId: String? = null
     private var utteranceCounter = 0
 
@@ -171,6 +195,7 @@ class VoiceModule(context: Context) : VoiceEngine {
         val ready = ttsInit ?: CompletableDeferred<Boolean>().also { init ->
             ttsInit = init
             tts = TextToSpeech(appContext) { status ->
+                if (ttsInit !== init) return@TextToSpeech
                 val engine = tts
                 val ok = status == TextToSpeech.SUCCESS && engine != null && configure(engine)
                 if (!ok) {
@@ -187,8 +212,13 @@ class VoiceModule(context: Context) : VoiceEngine {
     private fun configure(engine: TextToSpeech): Boolean {
         val result = engine.setLanguage(Locale.SIMPLIFIED_CHINESE)
         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) return false
+        engine.setAudioAttributes(speechAttributes)
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
+            override fun onStart(utteranceId: String?) = runOnMain {
+                if (utteranceId != null && utteranceId == firstUtteranceId && utteranceDone?.isActive == true) {
+                    _speaking.value = true
+                }
+            }
             override fun onDone(utteranceId: String?) = finished(utteranceId)
 
             @Deprecated("Deprecated in Java")
@@ -214,7 +244,7 @@ class VoiceModule(context: Context) : VoiceEngine {
                 val token = ++utteranceCounter
                 utteranceDone = done
                 lastUtteranceId = "kbot-$token-${chunks.lastIndex}"
-                _speaking.value = true
+                firstUtteranceId = "kbot-$token-0"
                 try {
                     chunks.forEachIndexed { i, chunk ->
                         val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
@@ -225,6 +255,8 @@ class VoiceModule(context: Context) : VoiceEngine {
                     withTimeoutOrNull(budget) { done.await() }
                 } finally {
                     if (!done.isCompleted) engine.stop()
+                    firstUtteranceId = null
+                    lastUtteranceId = null
                     utteranceDone = null
                     _speaking.value = false
                 }
@@ -241,6 +273,7 @@ class VoiceModule(context: Context) : VoiceEngine {
         tts?.stop()
         tts?.shutdown()
         tts = null
+        ttsInit?.complete(false)
         ttsInit = null
         utteranceDone?.complete(Unit)
     }
@@ -250,6 +283,10 @@ class VoiceModule(context: Context) : VoiceEngine {
     }
 
     private companion object {
+        val speechAttributes by lazy {
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        }
         const val LANGUAGE_TAG = "zh-CN"
         const val SPEAK_BASE_MILLIS = 20_000L
         const val SPEAK_PER_CHAR_MILLIS = 600L

@@ -20,3 +20,10 @@ interface VoiceEngine {
     /** 释放朗读引擎占用的资源，下次 [speak] 时会重新创建。 */
     fun release()
 }
+
+/** 只有保证端侧识别的引擎才能参与朗读期间的插话监听。 */
+interface LocalSpeech : VoiceEngine {
+    fun onDeviceAvailable(): Boolean
+    fun wiredOutput(): Boolean
+    suspend fun listenLocal(onSpeech: () -> Unit): String?
+}
