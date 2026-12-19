@@ -78,10 +78,17 @@ fun LiveScreen(container: AppContainer, nav: Navigator) {
         onDispose { owner.lifecycle.removeObserver(observer); turn.close() }
     }
     val mic = rememberMicPermission { }
+    var cloud by remember { mutableStateOf(false) }
+    if (cloud) CloudCall(mic) { cloud = false }
     val colors = MaterialTheme.colorScheme
     Scaffold(topBar = {
         TopAppBar(title = { Text("KBot Live") }, navigationIcon = {
             IconButton(onClick = { nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
+        }, actions = {
+            TextButton(enabled = !state.busy && !listening, onClick = {
+                turn.pause()
+                cloud = true
+            }) { Text("云端通话") }
         })
     }) { padding ->
         Column(
