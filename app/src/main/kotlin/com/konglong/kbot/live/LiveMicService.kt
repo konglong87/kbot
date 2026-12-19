@@ -45,7 +45,7 @@ class LiveMicService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("KBot Live · 显示设置")
-            .setContentText("点胶囊上的「说话」才会听取一句语音。")
+            .setContentText("点「说话」开始；开启耳机插话后，朗读时也会听取一句。")
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "退出 Live", exit).build())
             .build()

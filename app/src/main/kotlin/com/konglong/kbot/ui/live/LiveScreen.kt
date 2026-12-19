@@ -34,6 +34,7 @@ import com.konglong.kbot.AppContainer
 import com.konglong.kbot.core.live.*
 import com.konglong.kbot.core.screen.Bounds
 import com.konglong.kbot.live.LiveInteraction
+import com.konglong.kbot.live.VoiceMode
 import com.konglong.kbot.live.TAG
 import com.konglong.kbot.nav.Navigator
 import com.konglong.kbot.nav.Route
@@ -59,12 +60,15 @@ fun LiveScreen(container: AppContainer, nav: Navigator) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val practice = remember { PracticeTarget() }
+    val voice = remember { VoiceModule(context) }
+    val available = remember { voice.onDeviceAvailable() }
+    var mode by remember { mutableStateOf(if (available) VoiceMode.LOCAL else VoiceMode.SYSTEM) }
     val turn = remember {
-        LiveInteraction(scope, practice, VoiceModule(context), SystemClock::elapsedRealtime) { Log.d(TAG, it) }
+        LiveInteraction(scope, practice, voice, SystemClock::elapsedRealtime, mode) { Log.d(TAG, it) }
     }
     val state by turn.state.collectAsStateWithLifecycle()
     val message by turn.message.collectAsStateWithLifecycle(state.reply)
-    val listening by turn.listening.collectAsStateWithLifecycle()
+    val listening by turn.capturing.collectAsStateWithLifecycle(false)
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, turn) {
         val observer = LifecycleEventObserver { _, event ->
@@ -99,9 +103,9 @@ fun LiveScreen(container: AppContainer, nav: Navigator) {
                 OutlinedButton(onClick = { turn.send(LiveIntent.Stop) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp)) { Text("停止") }
             }
             CommandInput(turn, listening, if (mic.granted) turn::toggleMic else mic.request)
-            Text("语音每次只听一句。系统识别和朗读服务可能联网。", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            SpeechOptions(available, mode, !listening && !state.busy) { turn.selectMode(it); mode = it }
             HorizontalDivider()
-            SettingsEntry(container, nav, mic.granted, mic.request, mic.openSettings, turn)
+            SettingsEntry(container, nav, mic.granted, mic.request, mic.openSettings, turn, mode)
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -159,7 +163,7 @@ private fun CommandInput(turn: LiveInteraction, listening: Boolean, listen: () -
 }
 
 @Composable
-private fun SettingsEntry(container: AppContainer, nav: Navigator, granted: Boolean, request: () -> Unit, permissions: () -> Unit, practice: LiveInteraction) {
+private fun SettingsEntry(container: AppContainer, nav: Navigator, granted: Boolean, request: () -> Unit, permissions: () -> Unit, practice: LiveInteraction, mode: VoiceMode) {
     val activity = LocalContext.current as Activity
     val scope = rememberCoroutineScope()
     val connected by container.device.accessibilityEnabled.collectAsStateWithLifecycle()
@@ -180,8 +184,31 @@ private fun SettingsEntry(container: AppContainer, nav: Navigator, granted: Bool
         if (!connected) nav.push(Route.DeviceSetup) else scope.launch {
             starting = true
             practice.pause()
-            try { container.live.open(activity, useMic) } finally { starting = false }
+            try { container.live.open(activity, useMic, mode) } finally { starting = false }
         }
     }) { Text(if (!connected) "设置无障碍权限" else if (starting) "正在开启…" else "打开显示设置并启动 Live") }
     notice?.let { Text(it, color = colors.error) }
+}
+
+@Composable
+private fun SpeechOptions(available: Boolean, mode: VoiceMode, enabled: Boolean, select: (VoiceMode) -> Unit) {
+    val note = when {
+        !available -> "本机未提供端侧识别。点麦克风听一句，系统识别和朗读可能联网。"
+        mode == VoiceMode.SYSTEM -> "点麦克风听一句，系统识别和朗读服务可能联网。"
+        mode == VoiceMode.HEADSET -> "有线耳机朗读时会额外听一句，开口可停播。改开关需再点麦克风。系统朗读可能联网。"
+        else -> "语音在手机上识别，失败不转云端。系统朗读可能联网。"
+    }
+    if (available) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = mode != VoiceMode.SYSTEM, enabled = enabled,
+                onClick = { select(if (mode == VoiceMode.SYSTEM) VoiceMode.LOCAL else VoiceMode.SYSTEM) },
+                label = { Text("仅本机识别") })
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                FilterChip(selected = mode == VoiceMode.HEADSET, enabled = enabled && mode != VoiceMode.SYSTEM,
+                    onClick = { select(if (mode == VoiceMode.HEADSET) VoiceMode.LOCAL else VoiceMode.HEADSET) },
+                    label = { Text("耳机插话") })
+            }
+        }
+    }
+    Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

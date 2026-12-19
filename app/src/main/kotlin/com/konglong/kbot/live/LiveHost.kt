@@ -29,7 +29,7 @@ class LiveHost(private val app: Context, private val arbiter: DisplayArbiter, pr
     private val feedback = MutableStateFlow<String?>(null)
     val notice = feedback.asStateFlow()
 
-    suspend fun open(activity: Activity, mic: Boolean) {
+    suspend fun open(activity: Activity, mic: Boolean, mode: VoiceMode) {
         if (pending != null) return
         current?.cancelAndJoin()
         feedback.value = null
@@ -45,7 +45,7 @@ class LiveHost(private val app: Context, private val arbiter: DisplayArbiter, pr
                 return
             }
             activity.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS).setPackage(DarkTheme.PACKAGE))
-            current = scope.launch { runSession(mic) }
+            current = scope.launch { runSession(mic, mode) }
             launched = true
         } catch (e: CancellationException) {
             throw e
@@ -84,9 +84,9 @@ class LiveHost(private val app: Context, private val arbiter: DisplayArbiter, pr
         app.stopService(service)
     }
 
-    private suspend fun runSession(mic: Boolean) {
+    private suspend fun runSession(mic: Boolean, mode: VoiceMode) {
         try {
-            withTimeoutOrNull(SESSION_MS) { show(mic) }
+            withTimeoutOrNull(SESSION_MS) { show(mic, mode) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -98,7 +98,7 @@ class LiveHost(private val app: Context, private val arbiter: DisplayArbiter, pr
         }
     }
 
-    private suspend fun show(mic: Boolean) = coroutineScope {
+    private suspend fun show(mic: Boolean, mode: VoiceMode) = coroutineScope {
         lateinit var turn: LiveInteraction
         val overlay = checkNotNull(LiveOverlay.create(
             command = { turn.send(it) }, listen = if (mic) ({ turn.toggleMic() }) else null, close = ::end,
@@ -106,7 +106,7 @@ class LiveHost(private val app: Context, private val arbiter: DisplayArbiter, pr
         // 使用短生命周期工具实例，避免把设置页快照留在全局工具缓存。
         val tools = ToolRegistry(PhoneTools.create(classifier, app.packageName))
         val target = SettingsTarget(overlay.settings, arbiter, tools) { Log.d(TAG, it) }
-        turn = LiveInteraction(this, target, VoiceModule(app), SystemClock::elapsedRealtime) { Log.d(TAG, it) }
+        turn = LiveInteraction(this, target, VoiceModule(app), SystemClock::elapsedRealtime, mode) { Log.d(TAG, it) }
         var render: Job? = null
         try {
             if (withTimeoutOrNull(START_TIMEOUT_MS) {
@@ -118,7 +118,7 @@ class LiveHost(private val app: Context, private val arbiter: DisplayArbiter, pr
             }
             Log.i(TAG, "overlay=opened mic=$mic")
             render = launch {
-                combine(turn.state, turn.message, turn.listening, ::Triple).collect { (state, line, active) ->
+                combine(turn.state, turn.message, turn.capturing, ::Triple).collect { (state, line, active) ->
                     overlay.render(state, line, active)
                 }
             }
