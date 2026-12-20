@@ -100,3 +100,5 @@ Android 14 模拟器验证了语音选项、授权、失败提示与手动恢复
 
 
 **Provider boundary / P5 remaining**：当前客户端实际实现的是百炼 WSS 的有限恢复和回压，尚未实现供应商已支持的 WebRTC provider。WebRTC 使用 HTTPS SDP offer/answer、RTP 音视频轨道及 DataChannel 控制；它不能复用 WSS 的 20 ms `send(frame)`/Base64 image 事件接口。需另做 Android WebRTC peer lifecycle、真实麦克风/远端音频、相机/屏幕视频轨道、DataChannel tool events、AEC/NS、后台/断网清理，并加 BYO signaling/mock + Android E2E 后才算 P5 完成。屏幕工具确认弹窗出现在 KBot；用户切到其他 App 时需回 KBot 批准。生产配置只接受 `st-` 临时 API Key；当前项目未实现后端签发服务。百炼建议长期 Key 仅留在自有后端，由后端签发短时 token；真实 API 联调前需要配置该签发服务。不会在系统无障碍覆盖层上弹出隐蔽操作确认。
+
+Realtime Provider 的解耦边界、阶段验收和资源约束见 [Realtime Provider Architecture ADR](architecture/realtime-provider.md)。
