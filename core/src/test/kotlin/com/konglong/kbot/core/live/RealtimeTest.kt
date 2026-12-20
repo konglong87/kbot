@@ -11,6 +11,31 @@ class RealtimeTest {
     private val changes = MutableStateFlow(0L)
     private val engine = ScreenContextEngine(changes)
 
+    @Test fun followCoalescesBurstsCancelsStaleReadsAndDoesNotPoll() = runTest {
+        var reads = 0
+        val emitted = mutableListOf<Pair<Long, Int?>>()
+        val job = launch {
+            engine.follow({
+                val sample = ++reads
+                if (sample == 1) delay(500)
+                if (sample == 3) error("window lost")
+                sample
+            }) { version, value -> emitted.add(version to value) }
+        }
+        advanceTimeBy(150)
+        repeat(100) { changes.value++; advanceTimeBy(5) }
+        advanceTimeBy(2_000)
+        assertEquals(2, reads)
+        assertEquals(listOf<Pair<Long, Int?>>(100L to 2), emitted)
+        changes.value++
+        advanceTimeBy(150)
+        assertNull(emitted.last().second)
+        job.cancelAndJoin()
+        changes.value++
+        advanceUntilIdle()
+        assertEquals(3, reads)
+    }
+
     @Test fun synchronousBurstBeforeSubscriptionWakesOnce() = runTest {
         val revision = engine.revision
         repeat(100) { changes.value++ }

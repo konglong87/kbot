@@ -106,7 +106,8 @@ class LiveHost(private val app: Context, private val arbiter: DisplayArbiter, pr
         // 使用短生命周期工具实例，避免把设置页快照留在全局工具缓存。
         val tools = ToolRegistry(PhoneTools.create(classifier, app.packageName))
         val target = SettingsTarget(overlay.settings, arbiter, tools) { Log.d(TAG, it) }
-        turn = LiveInteraction(this, target, VoiceModule(app), SystemClock::elapsedRealtime, mode) { Log.d(TAG, it) }
+        turn = LiveInteraction(this, target, VoiceModule(app), SystemClock::elapsedRealtime, mode,
+            screen = ScreenContextEngine(overlay.settings.changes) { Log.d(TAG, it) }) { Log.d(TAG, it) }
         var render: Job? = null
         try {
             if (withTimeoutOrNull(START_TIMEOUT_MS) {
@@ -148,7 +149,7 @@ class LiveHost(private val app: Context, private val arbiter: DisplayArbiter, pr
                 continue
             }
             missingSince = null
-            if (state.mark?.let { !overlay.stillAt(it) } == true) {
+            if (state.phase == LivePhase.PENDING && state.mark?.let { !overlay.stillAt(it) } == true) {
                 Log.d(TAG, "anchor=invalidated")
                 turn.send(LiveIntent.Stop)
             }

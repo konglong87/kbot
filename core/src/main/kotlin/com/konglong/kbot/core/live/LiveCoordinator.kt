@@ -31,6 +31,7 @@ class LiveCoordinator(
     private val target: LiveTarget,
     private val clock: () -> Long,
     private val trace: (String) -> Unit = {},
+    private val screen: ScreenContextEngine? = null,
 ) {
     private val current = MutableStateFlow(LiveState())
     val state = current.asStateFlow()
@@ -58,6 +59,7 @@ class LiveCoordinator(
             previous?.join()
             try {
                 withTimeout(TURN_TIMEOUT_MS) { runTurn(intent, id) }
+                if (id == generation && current.value.phase == LivePhase.GUIDING) followGuide(id)
             } catch (e: TimeoutCancellationException) {
                 if (id == generation) unavailable()
             } catch (e: CancellationException) {
@@ -79,9 +81,6 @@ class LiveCoordinator(
             remember(found)
             val status = if (found.enabled) "开启" else "关闭"
             publish(LivePhase.GUIDING, "在这里，目前是${status}的。", found.bounds, found.enabled)
-            delay(MARK_MS)
-            checkCurrent(id)
-            current.value = current.value.copy(mark = null)
             return
         }
         if (intent.needsAnchor && (anchor != found || clock() >= expires)) {
@@ -105,6 +104,36 @@ class LiveCoordinator(
         if (accepted && after?.identity == found.identity && after.enabled == intent.enabled) {
             done(after, "已核实，深色主题已${result}。")
         } else unavailable()
+    }
+
+    /** 只跟随用户刚刚询问的开关。观察不延长代词有效期，也不触发语音或操作。 */
+    private suspend fun followGuide(id: Long) = coroutineScope {
+        val original = checkNotNull(anchor)
+        launch {
+            delay(MARK_MS)
+            checkCurrent(id)
+            current.value = current.value.copy(mark = null)
+        }
+        if (screen == null) return@coroutineScope
+        val hideAt = clock() + MARK_MS
+        withTimeoutOrNull(ANCHOR_MS) {
+            screen.follow(target::locate) { version, sample ->
+                if (id != generation) return@follow
+                val next = sample?.takeIf { it.identity == original.identity }
+                if (next == anchor) return@follow
+                anchor = next
+                val reply = when (next?.enabled) {
+                    null -> "开关不在视野内，滚回后自动定位。"
+                    true -> "深色主题已开启。"
+                    false -> "深色主题已关闭。"
+                }
+                trace("screen=changed revision=$version visible=${next != null}")
+                current.value = LiveState(LivePhase.GUIDING, reply, next?.bounds?.takeIf { clock() < hideAt }, next?.enabled)
+            }
+        }
+        checkCurrent(id)
+        anchor = null
+        current.value = LiveState(reply = "跟随已结束，点「指给我」重新定位。")
     }
 
     private suspend fun checkCurrent(id: Long) {

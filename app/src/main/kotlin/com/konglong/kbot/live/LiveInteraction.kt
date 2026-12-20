@@ -14,9 +14,10 @@ class LiveInteraction(
     private val voice: VoiceEngine,
     private val clock: () -> Long,
     private var mode: VoiceMode = VoiceMode.SYSTEM,
+    screen: ScreenContextEngine? = null,
     private val trace: (String) -> Unit,
 ) {
-    private val session: RealtimeSession = LocalRealtimeSession(LiveCoordinator(scope, target, clock, trace))
+    private val session: RealtimeSession = LocalRealtimeSession(LiveCoordinator(scope, target, clock, trace, screen))
     val state = session.state
     private val recording = MutableStateFlow(false)
     private val barge = BargeIn(clock, trace)

@@ -34,6 +34,53 @@ class LiveTest {
     private fun TestScope.live() = LiveCoordinator(this, target, { testScheduler.currentTime })
     private fun LiveCoordinator.say(text: String) = accept(TurnRouter.route(text))
 
+    @Test fun guideTracksOnlySameControlAndStopEndsObservation() = runTest {
+        val live = LiveCoordinator(this, target, { currentTime }, screen = ScreenContextEngine(access.changes))
+        fun change(vararg nodes: UiNode) {
+            screen = initial.copy(nodes = nodes.toList())
+            access.changes.value++
+        }
+        live.accept(LiveIntent.Guide)
+        advanceTimeBy(200)
+        assertEquals(bounds, live.state.value.mark)
+        change()
+        advanceTimeBy(200)
+        assertNull(live.state.value.mark)
+        assertNull(live.state.value.enabled)
+        change(node.copy(resourceId = "another"))
+        advanceTimeBy(200)
+        assertNull(live.state.value.enabled)
+        val moved = node.copy(bounds = Bounds(50, 60, 110, 100), checked = true)
+        change(moved)
+        advanceTimeBy(200)
+        assertEquals(moved.bounds, live.state.value.mark)
+        assertEquals(true, live.state.value.enabled)
+        advanceTimeBy(LiveCoordinator.MARK_MS)
+        change(node)
+        advanceTimeBy(200)
+        assertNull(live.state.value.mark)
+        assertEquals(false, live.state.value.enabled)
+        live.stop()
+        change(moved)
+        advanceUntilIdle()
+        assertEquals(LivePhase.STOPPED, live.state.value.phase)
+        assertEquals(0, clicks)
+    }
+
+    @Test fun observationDoesNotExtendAuthorityOrClickWhenTargetDisappears() = runTest {
+        val live = LiveCoordinator(this, target, { currentTime }, screen = ScreenContextEngine(access.changes))
+        live.accept(LiveIntent.Guide)
+        advanceTimeBy(LiveCoordinator.ANCHOR_MS - 500)
+        screen = initial.copy(nodes = listOf(node.copy(bounds = Bounds(5, 5, 15, 15))))
+        access.changes.value++
+        advanceTimeBy(501)
+        assertNull(live.state.value.enabled)
+        live.accept(LiveIntent.Set(true, true))
+        advanceUntilIdle()
+        assertEquals(0, clicks)
+        assertEquals(LivePhase.FAILED, live.state.value.phase)
+    }
+
     @Test fun finalOnlyGrammar() {
         for (text in listOf("小满，帮我打开深色模式！", "把深色主题打开", "开启暗色模式")) {
             assertEquals(LiveIntent.Set(true, false), TurnRouter.route(text))

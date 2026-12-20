@@ -179,7 +179,7 @@ private fun SettingsEntry(container: AppContainer, nav: Navigator, granted: Bool
     var starting by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     Text("在系统设置里用", style = MaterialTheme.typography.titleLarge)
-    Text("开启后，胶囊可在「显示」页定位并切换深色主题。仅在本机按需读屏，不截屏。离开设置、锁屏或 5 分钟后退出。", color = colors.onSurfaceVariant)
+    Text("点「指给我」后，胶囊会在本机跟随深色主题开关 30 秒。可随时停止，不截屏。离开设置、锁屏或 5 分钟后退出。", color = colors.onSurfaceVariant)
     if (connected) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("胶囊提供语音按钮", Modifier.weight(1f))
