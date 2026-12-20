@@ -8,7 +8,9 @@ class PlaybackGate(
     private val pause: () -> Unit,
     private val resume: () -> Unit,
     private val trace: (String) -> Unit,
+    private val clock: () -> Long = ::monotonicMs,
 ) {
+    private var firstVoicedAt = 0L
     private var voiced = 0
     private var quiet = 0
     private var armed = true
@@ -41,12 +43,13 @@ class PlaybackGate(
             voiced = 0
             return
         }
+        if (voiced == 0) firstVoicedAt = clock()
         if (++voiced < TRIGGER_FRAMES) return
         voiced = 0
         armed = false
         hold = true
         pause()
-        trace("barge=local_pause")
+        trace("barge=local_pause afterVadMs=${clock() - firstVoicedAt}")
     }
 
     private fun scheduleResume() {

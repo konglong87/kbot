@@ -19,13 +19,16 @@ class DuplexCallTest {
     private var cancelled = 0
     private var flushed = 0
     private var hold = false
+    private var writeDelay = 0L
     private val audio = object : DuplexAudio {
         override val capture = flow {
             emit(ByteArray(CallPcm.INPUT_BYTES) { 31 })
             awaitCancellation()
         }
-        override suspend fun play(bytes: ByteArray) {
+        override suspend fun play(bytes: ByteArray, onFirstWrite: (() -> Unit)?) {
             if (hold) awaitCancellation()
+            delay(writeDelay)
+            onFirstWrite?.invoke()
             played.send(bytes.first().toInt())
         }
         override fun flush() { flushed++ }
@@ -39,6 +42,26 @@ class DuplexCallTest {
         override fun close() { closed = true }
     }
     private fun call(transport: CallTransport) = DuplexCall(transport, { opened = true; audio })
+
+    @Test fun firstWriteIsMeasuredOnceAndCancelledQueueCannotReportPlayback() = runTest {
+        opened = true
+        val logs = mutableListOf<String>()
+        val job = launch { DuplexCall(fake, { audio }, logs::add, { currentTime }).run {} }
+        writeDelay = 50
+        for (id in listOf("old", "new")) {
+            events.send(CallEvent.SpeechStarted)
+            events.send(CallEvent.SpeechEnded)
+            advanceTimeBy(120)
+            events.send(CallEvent.Reply(id))
+            repeat(2) { events.send(CallEvent.Audio(id, byteArrayOf(3))) }
+            events.send(CallEvent.Done(id))
+            advanceTimeBy(20)
+        }
+        advanceUntilIdle()
+        assertEquals(2, logs.count { it == "call=first_audio afterSpeechEventMs=120" })
+        assertEquals(listOf("call=first_write afterSpeechEventMs=170 queueMs=50"), logs.filter { "first_write" in it })
+        job.cancelAndJoin()
+    }
 
     @Test fun noMicrophoneBeforeAcknowledgement() = runTest {
         val ex = assertFailsWith<CallFailure> { call(fake).run {} }

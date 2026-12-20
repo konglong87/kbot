@@ -47,7 +47,7 @@ class AndroidDuplexAudio private constructor(
         }
     }
 
-    override suspend fun play(bytes: ByteArray) {
+    override suspend fun play(bytes: ByteArray, onFirstWrite: (() -> Unit)?) {
         var offset = 0
         while (offset < bytes.size) {
             currentCoroutineContext().ensureActive()
@@ -59,6 +59,7 @@ class AndroidDuplexAudio private constructor(
                 }
             }
             if (n < 0) fail()
+            if (n > 0 && offset == 0) onFirstWrite?.invoke()
             if (n == 0) delay(POLL_MS)
             offset += n
         }

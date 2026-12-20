@@ -10,6 +10,17 @@ class PlaybackGateTest {
     private var resumes = 0
     private fun CoroutineScope.gate() = PlaybackGate(this, { pauses++ }, { resumes++ }, {})
 
+    @Test fun pauseClockStartsAtFirstFrameOfUnbrokenSpeech() = runTest {
+        val logs = mutableListOf<String>()
+        val gate = PlaybackGate(this, {}, {}, logs::add, { currentTime })
+        gate.observe(true, true)
+        advanceTimeBy(20)
+        gate.observe(false, true)
+        advanceTimeBy(200)
+        repeat(3) { gate.observe(true, true); advanceTimeBy(20) }
+        assertEquals("barge=local_pause afterVadMs=40", logs.single())
+    }
+
     @Test fun briefNoiseAndSpeechWhileIdleDontPause() = runTest {
         val gate = gate()
         repeat(20) { gate.observe(true, false) }

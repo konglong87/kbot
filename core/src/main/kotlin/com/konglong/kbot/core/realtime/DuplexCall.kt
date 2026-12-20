@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.Flow
 import java.io.Closeable
 import java.io.IOException
 
+internal fun monotonicMs() = System.nanoTime() / 1_000_000L
+
 object CallPcm {
     const val INPUT_HZ = 16_000
     const val OUTPUT_HZ = 24_000
@@ -36,26 +38,46 @@ interface CallTransport : Closeable {
 interface DuplexAudio : Closeable {
     val capture: Flow<ByteArray>
     /** 可取消，返回时该块已写入系统播放缓冲。 */
-    suspend fun play(bytes: ByteArray)
+    suspend fun play(bytes: ByteArray, onFirstWrite: (() -> Unit)?)
     fun flush()
 }
 
 /** 网络收包不等待播放。插话时取消整个旧队列，包括已经被播放器取出的块。 */
-private class ReplyPlayer(private val scope: CoroutineScope, private val audio: DuplexAudio) {
+private class ReplyPlayer(
+    private val scope: CoroutineScope,
+    private val audio: DuplexAudio,
+    private val clock: () -> Long,
+    private val trace: (String) -> Unit,
+) {
+    private class Chunk(val bytes: ByteArray, val firstWrite: (() -> Unit)?)
+    private var endedAt: Long? = null
     private var writer: Job? = null
-    private var queue = Channel<ByteArray>(QUEUE_LIMIT)
+    private var queue = Channel<Chunk>(QUEUE_LIMIT)
     var current: String? = null
         private set
 
-    suspend fun begin(id: String) {
+    suspend fun begin(id: String, speechEnd: Long?) {
         if (writer != null) interrupt()
         current = id
-        queue = Channel(QUEUE_LIMIT)
-        writer = scope.launch { for (chunk in queue) audio.play(chunk) }
+        endedAt = speechEnd
+        val chunks = Channel<Chunk>(QUEUE_LIMIT)
+        queue = chunks
+        writer = scope.launch { for (chunk in chunks) audio.play(chunk.bytes, chunk.firstWrite) }
     }
 
     fun enqueue(chunk: CallEvent.Audio) {
-        if (current == chunk.id && queue.trySend(chunk.bytes).isFailure) throw CallFailure(CallIssue.OVERLOAD)
+        if (current != chunk.id) return
+        val firstWrite = endedAt?.let { end ->
+            endedAt = null
+            val received = clock()
+            trace("call=first_audio afterSpeechEventMs=${received - end}")
+            val callback: () -> Unit = {
+                val written = clock()
+                trace("call=first_write afterSpeechEventMs=${written - end} queueMs=${written - received}")
+            }
+            callback
+        }
+        if (queue.trySend(Chunk(chunk.bytes, firstWrite)).isFailure) throw CallFailure(CallIssue.OVERLOAD)
     }
 
     fun finish(id: String) {
@@ -80,13 +102,15 @@ class DuplexCall(
     private val transport: CallTransport,
     private val createAudio: () -> DuplexAudio,
     private val trace: (String) -> Unit = {},
+    private val clock: () -> Long = ::monotonicMs,
 ) {
     suspend fun run(report: (CallPhase) -> Unit) {
         try {
             report(CallPhase.CONNECTING)
+            val start = clock()
             withTimeoutOrNull(SETUP_MS) { transport.open() } ?: throw CallFailure(CallIssue.TIMEOUT)
             currentCoroutineContext().ensureActive()
-            trace("call=ready")
+            trace("call=ready setupMs=${clock() - start}")
             createAudio().use { audio -> converse(audio, report) }
         } finally {
             transport.close()
@@ -95,19 +119,20 @@ class DuplexCall(
     }
 
     private suspend fun converse(audio: DuplexAudio, report: (CallPhase) -> Unit): Unit = coroutineScope {
-        val player = ReplyPlayer(this, audio)
+        val player = ReplyPlayer(this, audio, clock, trace)
         launch {
             audio.capture.collect { frame -> ensureActive(); transport.send(frame) }
             throw CallFailure(CallIssue.AUDIO)
         }
         report(CallPhase.LISTENING)
         var hearing = false
-        var endedAt = 0L
+        var endedAt: Long? = null
         while (isActive) {
             val event = transport.receive()
             ensureActive()
             when (event) {
                 CallEvent.SpeechStarted -> {
+                    endedAt = null
                     hearing = true
                     val generating = player.current != null
                     player.interrupt()
@@ -117,15 +142,14 @@ class DuplexCall(
                 }
                 CallEvent.SpeechEnded -> {
                     hearing = false
-                    endedAt = System.nanoTime()
+                    endedAt = clock()
                     report(CallPhase.THINKING)
                 }
-                is CallEvent.Reply -> if (!hearing) player.begin(event.id)
+                is CallEvent.Reply -> if (!hearing) {
+                    player.begin(event.id, endedAt)
+                    endedAt = null
+                }
                 is CallEvent.Audio -> if (event.id == player.current) {
-                    if (endedAt != 0L) {
-                        trace("call=first_audio afterSpeechEventMs=" + (System.nanoTime() - endedAt) / 1_000_000)
-                        endedAt = 0L
-                    }
                     player.enqueue(event)
                     report(CallPhase.REPLYING)
                 }
