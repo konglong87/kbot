@@ -47,6 +47,7 @@ class LiveHost(
     private val device: DeviceModule,
     private val screens: ScreenControllerFactory,
     private val registeredTools: ToolRegistry,
+    private val callProvider: RealtimeCallProvider = QwenWebSocketProvider(),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var current: Job? = null
@@ -110,7 +111,8 @@ class LiveHost(
 
     suspend fun startCloudCall(workspace: String, apiKey: String, shareScreen: Boolean): Boolean {
         if (cloudJob != null || current != null || token != null) return false
-        if (!QwenCall.validWorkspace(workspace) || !QwenCall.validTemporaryToken(apiKey)) {
+        val request = RealtimeCallRequest(workspace, apiKey, emptyList())
+        if (!callProvider.supports(request)) {
             cloudProblemState.value = "请输入北京业务空间 ID 和后端签发的 st- 临时 API Key。"
             return false
         }
@@ -132,7 +134,8 @@ class LiveHost(
         ) else ToolRegistry(emptyList())
         val functions = phoneTools.specs().map { RealtimeFunction(it.name, it.description, it.inputSchema) }
         val sessionId = "live-${UUID.randomUUID()}"
-        try { QwenCall(workspace, apiKey, functions).close() } catch (e: Exception) {
+        val callRequest = RealtimeCallRequest(workspace, apiKey, functions)
+        try { callProvider.create(callRequest).close() } catch (e: Exception) {
             phaseState.value = null
             cloudProblemState.value = "业务空间或 API Key 格式不正确。"
             releaseMic()
@@ -168,7 +171,7 @@ class LiveHost(
             }
         }
         if (consent != null) device.observeScreenContext(true)
-        Log.i(TAG, "cloud=starting screenShare=$shareScreen phoneTools=${phoneTools.all.size}")
+        Log.i(TAG, "cloud=starting provider=${callProvider.id} screenShare=$shareScreen phoneTools=${phoneTools.all.size}")
         return true
     }
 
@@ -193,35 +196,41 @@ class LiveHost(
             trace = trace,
         )
         while (currentCoroutineContext().isActive) {
-            val transport = QwenCall(workspace, apiKey, functions)
+            val request = RealtimeCallRequest(workspace, apiKey, functions)
+            val session = callProvider.create(request)
             var screenJob: Job? = null
             try {
-                transport.setScreenContextDeliveredListener(sharedRevision::set)
+                if (!session.capabilities.audioInput || !session.capabilities.audioOutput) {
+                    throw CallFailure(CallIssue.PROTOCOL)
+                }
+                if (consent != null && (!session.capabilities.screenContext || !session.capabilities.visualFrames)) {
+                    throw CallFailure(CallIssue.PROTOCOL)
+                }
+                if (functions.isNotEmpty() && !session.capabilities.functionCalls) {
+                    throw CallFailure(CallIssue.PROTOCOL)
+                }
+                session.setScreenContextDeliveredListener(sharedRevision::set)
                 if (consent != null) screenJob = scope.launch(Dispatchers.IO) {
-                    streamScreenContext(transport, consent, trace)
+                    streamScreenContext(session, consent, trace)
                 }
                 withContext(Dispatchers.IO) {
-                    DuplexCall(
-                        transport = transport,
-                        createAudio = { AndroidDuplexAudio.open(this, trace) },
-                        trace = trace,
-                        executeTool = { call ->
-                            val result = dispatch.dispatch(RealtimeToolRequest(
-                                id = call.callId,
-                                screenRevision = sharedRevision.get(),
-                                name = call.name,
-                                payload = call.arguments,
-                            ))
-                            when (result.status) {
-                                ToolDispatchStatus.EXECUTED -> result.detail
-                                ToolDispatchStatus.EXECUTED_SCREEN_CHANGED -> "Action may have completed, but the screen changed during verification. Read the current screen; do not repeat automatically."
-                                ToolDispatchStatus.DUPLICATE -> "Duplicate call id; action was not repeated."
-                                ToolDispatchStatus.STALE_SCREEN -> "Screen changed since the latest shared context. Read current screen; do not retry this action."
-                                ToolDispatchStatus.CANCELLED -> "Action was interrupted; its outcome may be uncertain. Read current screen before continuing."
-                                ToolDispatchStatus.REJECTED -> "Tool rejected or failed safely. Do not retry automatically."
+                    session.run(
+                        runtime = object : RealtimeCallRuntime {
+                            override val trace = trace
+                            override val createPcmAudio: (suspend () -> DuplexAudio)? = {
+                                AndroidDuplexAudio.open(CoroutineScope(currentCoroutineContext()), trace)
+                            }
+                            override val executeTool: suspend (CallEvent.ToolCall) -> String = { call ->
+                                dispatch.dispatch(RealtimeToolRequest(
+                                    id = call.callId,
+                                    screenRevision = sharedRevision.get(),
+                                    name = call.name,
+                                    payload = call.arguments,
+                                )).toAgentMessage()
                             }
                         },
-                    ).run { phaseState.value = it }
+                        report = { phaseState.value = it },
+                    )
                 }
                 return
             } catch (e: CancellationException) {
@@ -230,12 +239,12 @@ class LiveHost(
                 if (e.issue != CallIssue.NETWORK && e.issue != CallIssue.TIMEOUT) throw e
                 val wait = retry.nextDelayMs() ?: throw e
                 phaseState.value = CallPhase.CONNECTING
-                trace("reconnect=scheduled attempt=${retry.attemptCount} delayMs=$wait replay=false")
+                trace("reconnect=scheduled provider=${callProvider.id} attempt=${retry.attemptCount} delayMs=$wait replay=false")
                 screenJob?.cancelAndJoin()
                 delay(wait)
             } finally {
                 screenJob?.cancel()
-                transport.close()
+                session.close()
             }
         }
     }
@@ -330,7 +339,7 @@ class LiveHost(
     }
 
     private suspend fun streamScreenContext(
-        transport: CallTransport,
+        transport: RealtimeCallSession,
         consent: ScreenShareConsent,
         trace: (String) -> Unit,
     ) {
@@ -483,4 +492,13 @@ class LiveHost(
         const val RAW_SCREENSHOT_TOOL = "take_screenshot"
         const val MAX_TOOL_SCREENSHOT_BYTES = 190 * 1024
     }
+}
+
+private fun ToolDispatchResult.toAgentMessage(): String = when (status) {
+    ToolDispatchStatus.EXECUTED -> detail
+    ToolDispatchStatus.EXECUTED_SCREEN_CHANGED -> "Action may have completed, but the screen changed during verification. Read the current screen; do not repeat automatically."
+    ToolDispatchStatus.DUPLICATE -> "Duplicate call id; action was not repeated."
+    ToolDispatchStatus.STALE_SCREEN -> "Screen changed since the latest shared context. Read current screen; do not retry this action."
+    ToolDispatchStatus.CANCELLED -> "Action was interrupted; its outcome may be uncertain. Read current screen before continuing."
+    ToolDispatchStatus.REJECTED -> "Tool rejected or failed safely. Do not retry automatically."
 }

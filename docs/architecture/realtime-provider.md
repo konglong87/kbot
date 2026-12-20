@@ -40,9 +40,9 @@ LiveHost / call coordinator
 
 ### P1 — provider/session seam and fake
 
-- Introduce provider-neutral request, capability, event and session contracts in `core`.
-- Adapt current Qwen WSS implementation behind that seam; preserve existing call path and protocol tests.
-- Add a deterministic fake provider/session for lifecycle, event ordering, cancellation, capabilities, and close-on-failure tests.
+- **Implemented in this slice:** core provider/request/runtime/session and capability contracts; Qwen WebSocket adapter; LiveHost now receives a provider (defaulting to Qwen WSS) and rejects missing required capabilities; deterministic fake-provider lifecycle and cancellation/close tests. The wire-level `CallTransport` is used only inside the WSS adapter path and is not the provider-facing contract.
+- Preserve current Qwen WSS behavior behind its adapter; keep existing protocol tests as regression gates.
+- Add app-level provider failure/close-path coverage before beginning WebRTC work.
 - Acceptance: existing core/app tests pass; fake tests need no network, microphone, simulator or cloud account; production build still selects WSS explicitly.
 
 ### P2 — WebRTC proof of architecture
@@ -65,7 +65,7 @@ LiveHost / call coordinator
 ## Resource and rollout constraints
 
 - Use the existing low-resource Gradle wrapper, one worker, no parallel builds, and at most one emulator at a time.
-- Do not add the native WebRTC dependency until P1's interface and fake tests are reviewed; this avoids repeated large dependency downloads and ABI churn.
+- Do not add the native WebRTC dependency until P1's interface and fake tests pass; this avoids repeated large dependency downloads and ABI churn.
 - Do not create a branch or worktree. Push small verified commits on the current branch. Merge to `main` only after P3/P4/P5 acceptance and the user-requested real API integration gate.
 
 ## Known open decisions

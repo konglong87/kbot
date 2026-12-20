@@ -109,7 +109,7 @@ private class ReplyPlayer(
 
 class DuplexCall(
     private val transport: CallTransport,
-    private val createAudio: () -> DuplexAudio,
+    private val createAudio: suspend () -> DuplexAudio,
     private val trace: (String) -> Unit = {},
     private val clock: () -> Long = ::monotonicMs,
     private val executeTool: suspend (CallEvent.ToolCall) -> String = { throw CallFailure(CallIssue.PROTOCOL) },
