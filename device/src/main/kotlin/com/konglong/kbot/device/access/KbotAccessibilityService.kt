@@ -42,28 +42,44 @@ class KbotAccessibilityService : AccessibilityService() {
 
     private val revisions = MutableStateFlow(0L)
     internal val settingsChanges = revisions.asStateFlow()
+    private var settingsObserved = false
     private var originalTypes: Int? = null
+    private var screenContextObserved = false
+    private val screenRevisions = MutableStateFlow(0L)
+    internal val screenContextChanges = screenRevisions.asStateFlow()
     private val liveTypes = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
         AccessibilityEvent.TYPE_VIEW_SCROLLED or AccessibilityEvent.TYPE_VIEW_CLICKED or
         AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
 
     /** 只在 Live 开启期间增加订阅，结束时恢复系统原配置。 */
     internal fun observeSettings(active: Boolean) {
-        if (active == (originalTypes != null)) return
+        if (active == (settingsObserved)) return
+        settingsObserved = active
+        syncObservedEvents()
+    }
+
+    internal fun observeScreenContext(active: Boolean) {
+        if (screenContextObserved == active) return
+        screenContextObserved = active
+        syncObservedEvents()
+    }
+
+    private fun syncObservedEvents() {
         val info = serviceInfo ?: return
-        if (active) {
-            originalTypes = info.eventTypes
-            info.eventTypes = info.eventTypes or liveTypes
-        } else {
-            info.eventTypes = checkNotNull(originalTypes)
-            originalTypes = null
-        }
+        val observing = settingsObserved || screenContextObserved
+        if (observing && originalTypes == null) originalTypes = info.eventTypes
+        val baseline = originalTypes ?: info.eventTypes
+        val next = if (observing) baseline or liveTypes else baseline
+        if (info.eventTypes != next) info.eventTypes = next
         serviceInfo = info
+        if (!observing) originalTypes = null
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (originalTypes == null || event == null || event.eventType and liveTypes == 0) return
-        if (event.packageName?.toString() == DarkTheme.PACKAGE) revisions.value++
+        val pkg = event.packageName?.toString()
+        if (screenContextObserved) screenRevisions.value++
+        if (settingsObserved && pkg == DarkTheme.PACKAGE) revisions.value++
     }
 
     override fun onInterrupt() {}
@@ -79,6 +95,8 @@ class KbotAccessibilityService : AccessibilityService() {
     }
 
     private fun teardown() {
+        settingsObserved = false
+        screenContextObserved = false
         originalTypes = null
         if (DeviceHub.service.value === this) DeviceHub.service.value = null
         scope?.cancel()

@@ -67,7 +67,7 @@ class AppContainer(private val context: Context) {
             ScheduleTools.create(data.automations, automation.scheduler),
     )
 
-    val live by lazy { com.konglong.kbot.live.LiveHost(context, arbiter, device.sensitivityClassifier) }
+    val live by lazy { com.konglong.kbot.live.LiveHost(context, arbiter, device.sensitivityClassifier, device, screens, tools) }
 
     val screens = ScreenControllerFactory { target ->
         when (target) {

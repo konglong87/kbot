@@ -27,8 +27,10 @@ class AgentFoundationTest {
         assertFalse("MODEL TEXT MUST NOT ESCAPE" in frame.content)
         assertFalse("Outside" in frame.content)
         assertEquals(frame.digest, projector.project(9, screen, consent)?.digest)
+        assertFalse(projector.allowsVisualFrame(screen, consent))
         consent.revoke()
         assertNull(projector.project(10, screen, consent))
+        assertFalse(projector.allowsVisualFrame(screen, consent))
     }
 
     @Test fun sensitiveSurfacesFailClosedAndPersonalPatternsAreRedacted() {
@@ -36,6 +38,8 @@ class AgentFoundationTest {
         val projector = ScreenContextProjector()
         assertNull(projector.project(1, snapshot(UiNode(1, null, "TextView", text = "安全码", bounds = Bounds(0, 0, 10, 10))), consent))
         assertNull(projector.project(1, snapshot(pkg = "com.example.wallet.app"), consent))
+        val passwordPage = snapshot(UiNode(9, null, "PasswordEditText", text = "must hide", hint = "", bounds = Bounds(0, 0, 30, 30), editable = true))
+        assertNull(projector.sanitizeForTools(passwordPage, consent))
         val frame = checkNotNull(projector.project(2, snapshot(
             UiNode(1, null, "TextView", text = "hello a@example.org", bounds = Bounds(0, 0, 30, 30), clickable = true),
             UiNode(2, null, "TextView", text = "13800138000", bounds = Bounds(0, 40, 30, 70), clickable = true),
@@ -44,6 +48,8 @@ class AgentFoundationTest {
         assertFalse("a@example.org" in frame.content)
         assertFalse("13800138000" in frame.content)
         assertFalse("123456" in frame.content)
+        assertFalse(projector.allowsVisualFrame(snapshot(UiNode(4, null, "TextView", text = "Pay 1234567890123456",
+            bounds = Bounds(0, 0, 30, 30), clickable = true)), consent))
     }
 
     @Test fun toolGateRejectsStaleAndDuplicateCallsAndRevalidatesAfterExecution() = runTest {

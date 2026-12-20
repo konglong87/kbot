@@ -8,7 +8,7 @@ import java.security.MessageDigest
 class ScreenShareConsent private constructor() {
     @Volatile private var active = true
     fun revoke() { active = false }
-    internal fun permitsCapture() = active
+    fun permitsCapture() = active
     companion object { fun grantForCurrentCall() = ScreenShareConsent() }
 }
 
@@ -27,6 +27,39 @@ class ScreenContextProjector(
     private val maxChars: Int = DEFAULT_MAX_CHARS,
 ) {
     init { require(maxNodes > 0 && maxChars > 0) }
+
+    /** Sanitized snapshot for screen tools; action IDs/bounds survive, raw field values do not. */
+    fun sanitizeForTools(snapshot: ScreenSnapshot, consent: ScreenShareConsent): ScreenSnapshot? {
+        val pkg = snapshot.packageName?.takeIf(String::isNotBlank) ?: return null
+        if (!consent.permitsCapture() || snapshot.width <= 0 || snapshot.height <= 0 || sensitivePackage(pkg)) return null
+        if (snapshot.nodes.any { node ->
+                (node.editable && secretNode(node)) ||
+                    listOfNotNull(node.text, node.contentDescription, node.hint, node.resourceId).any(::sensitive)
+            }) return null
+        val sanitized = snapshot.nodes.map { node ->
+            if (node.editable) node.copy(text = null, contentDescription = null, hint = null, resourceId = null)
+            else node.copy(
+                text = node.text?.let(::redactPatterns),
+                contentDescription = node.contentDescription?.let(::redactPatterns),
+                hint = node.hint?.takeUnless(::containsPersonalOrSensitiveData)?.let(::redactPatterns),
+                resourceId = node.resourceId?.takeUnless(::containsPersonalOrSensitiveData),
+            )
+        }
+        val lines = sanitized.asSequence().mapNotNull { safeLine(it, snapshot.width, snapshot.height) }
+            .take(DEFAULT_MAX_NODES).toList()
+        return snapshot.copy(nodes = sanitized, modelText = lines.joinToString("\n").take(DEFAULT_MAX_CHARS))
+    }
+
+    fun allowsVisualFrame(snapshot: ScreenSnapshot, consent: ScreenShareConsent): Boolean {
+        if (!consent.permitsCapture()) return false
+        val pkg = snapshot.packageName?.takeIf(String::isNotBlank) ?: return false
+        if (sensitivePackage(pkg)) return false
+        if (snapshot.nodes.any { it.editable }) return false
+        return snapshot.nodes.none { node ->
+            listOfNotNull(node.text, node.contentDescription, node.hint, node.resourceId)
+                .any(::containsPersonalOrSensitiveData)
+        }
+    }
 
     fun project(revision: Long, snapshot: ScreenSnapshot, consent: ScreenShareConsent): ScreenContextFrame? {
         if (!consent.permitsCapture()) return null
@@ -82,8 +115,11 @@ class ScreenContextProjector(
         listOfNotNull(node.hint, node.contentDescription, node.resourceId).any(::sensitive)
 
     private fun sensitive(value: String) = BLOCKING_WORDS.any { it.containsMatchIn(value) }
+    private fun containsPersonalOrSensitiveData(value: String) = sensitive(value) || EMAIL.containsMatchIn(value) ||
+        PHONE.containsMatchIn(value) || LONG_NUMBER.containsMatchIn(value) || CHINA_ID.containsMatchIn(value) ||
+        value.count(Char::isDigit) in MIN_PERSONAL_DIGITS..MAX_PERSONAL_DIGITS
     private fun redactPatterns(value: String) = value.replace(EMAIL, "[email hidden]")
-        .replace(PHONE, "[phone hidden]").replace(OTP, "[code hidden]")
+        .replace(PHONE, "[phone hidden]").replace(CARD_LIKE, "[number hidden]").replace(OTP, "[code hidden]")
     private fun sensitivePackage(value: String) = SENSITIVE_PACKAGE_WORDS.any { it.containsMatchIn(value) }
 
     private companion object {
@@ -97,9 +133,15 @@ class ScreenContextProjector(
         val BLOCKING_WORDS = listOf(
             "password", "passwd", "pwd", "验证码", "口令", "密码", "cvv", "安全码", "银行卡", "信用卡",
             "身份证", "社保卡", "支付密码", "转账", "payment", "bank account", "card number", "security code",
+            "verification code", "one-time code", "social security", "passport",
         ).map { Regex("(?i)${Regex.escape(it)}") }
         val EMAIL = Regex("(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b")
         val PHONE = Regex("(?<!\\d)(?:\\+?86[- ]?)?1[3-9]\\d{9}(?!\\d)")
         val OTP = Regex("(?<!\\d)\\d{6}(?!\\d)")
+        val LONG_NUMBER = Regex("(?<!\\d)\\d{10,19}(?!\\d)")
+        val CHINA_ID = Regex("(?<![0-9A-Za-z])[0-9]{17}[0-9Xx](?![0-9A-Za-z])")
+        val CARD_LIKE = Regex("(?<![0-9])(?:[0-9][ -]?){10,18}[0-9](?![0-9])")
+        const val MIN_PERSONAL_DIGITS = 10
+        const val MAX_PERSONAL_DIGITS = 19
     }
 }

@@ -79,7 +79,7 @@ fun LiveScreen(container: AppContainer, nav: Navigator) {
     }
     val mic = rememberMicPermission { }
     var cloud by remember { mutableStateOf(false) }
-    if (cloud) CloudCall(mic) { cloud = false }
+    if (cloud) CloudCall(container, mic) { cloud = false }
     val colors = MaterialTheme.colorScheme
     Scaffold(topBar = {
         TopAppBar(title = { Text("KBot Live") }, navigationIcon = {

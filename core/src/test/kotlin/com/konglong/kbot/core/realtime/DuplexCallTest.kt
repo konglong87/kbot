@@ -18,6 +18,8 @@ class DuplexCallTest {
     private var closed = false
     private var cancelled = 0
     private var flushed = 0
+    private val toolOutputs = mutableListOf<Pair<String, String>>()
+    private val responseRequests = mutableListOf<String>()
     private var hold = false
     private var writeDelay = 0L
     private val audio = object : DuplexAudio {
@@ -39,6 +41,8 @@ class DuplexCallTest {
         override suspend fun receive() = events.receive()
         override fun send(frame: ByteArray) = Unit
         override fun cancelReply() { cancelled++ }
+        override fun sendToolOutput(callId: String, output: String) { toolOutputs += callId to output }
+        override fun requestResponse() { responseRequests += "resp-tools" }
         override fun close() { closed = true }
     }
     private fun call(transport: CallTransport) = DuplexCall(transport, { opened = true; audio })
@@ -60,6 +64,55 @@ class DuplexCallTest {
         advanceUntilIdle()
         assertEquals(2, logs.count { it == "call=first_audio afterSpeechEventMs=120" })
         assertEquals(listOf("call=first_write afterSpeechEventMs=170 queueMs=50"), logs.filter { "first_write" in it })
+        job.cancelAndJoin()
+    }
+
+    @Test fun toolsExecuteOffReceiveLoopAndReturnOnSameTransport() = runTest {
+        opened = true
+        val job = launch {
+            DuplexCall(fake, { audio }, executeTool = { "read ${it.name}" }).run {}
+        }
+        events.send(CallEvent.ToolCall("c-1", "resp-tools", "read_screen", "{}"))
+        runCurrent()
+        assertEquals(listOf("c-1" to "read read_screen"), toolOutputs)
+        job.cancelAndJoin()
+    }
+
+    @Test fun sequentialToolCallsShareOneExecutorAndKeepOrder() = runTest {
+        opened = true
+        val order = mutableListOf<String>()
+        val job = launch {
+            DuplexCall(fake, { audio }, executeTool = {
+                order += "start:${it.callId}"
+                delay(50)
+                order += "end:${it.callId}"
+                it.callId
+            }).run {}
+        }
+        events.send(CallEvent.ToolCall("first", "resp-tools", "read_screen", "{}"))
+        events.send(CallEvent.ToolCall("second", "resp-tools", "scroll", "{}"))
+        events.send(CallEvent.Done("resp-tools"))
+        advanceTimeBy(110)
+        runCurrent()
+        assertEquals(listOf("start:first", "end:first", "start:second", "end:second"), order)
+        assertEquals(listOf("first" to "first", "second" to "second"), toolOutputs)
+        assertEquals(listOf("resp-tools"), responseRequests)
+        job.cancelAndJoin()
+    }
+
+    @Test fun userSpeechCancelsInFlightToolJob() = runTest {
+        opened = true
+        var cancelledTool = false
+        val job = launch {
+            DuplexCall(fake, { audio }, executeTool = { try { awaitCancellation() } finally { cancelledTool = true } }).run {}
+        }
+        events.send(CallEvent.ToolCall("c-2", "resp-tools", "tap", "{}"))
+        runCurrent()
+        events.send(CallEvent.SpeechStarted)
+        runCurrent()
+        assertTrue(cancelledTool)
+        assertEquals(1, cancelled)
+        assertTrue(toolOutputs.isEmpty())
         job.cancelAndJoin()
     }
 
@@ -119,7 +172,10 @@ class DuplexCallTest {
         for (id in listOf("ws@evil.org/", "abc.cn", "-abc", "a/b", "a?b")) {
             assertFailsWith<IllegalArgumentException> { QwenCall(id, "unused") }
         }
-        assertEquals("ws-123.cn-beijing.maas.aliyuncs.com", QwenCall.requestFor("ws-123", "stub").url.host)
+        assertTrue(QwenCall.validTemporaryToken("st-temporary"))
+        assertFalse(QwenCall.validTemporaryToken("sk-long-lived"))
+        assertFailsWith<IllegalArgumentException> { QwenCall.requestFor("ws-123", "sk-long-lived") }
+        assertEquals("ws-123.cn-beijing.maas.aliyuncs.com", QwenCall.requestFor("ws-123", "st-temporary").url.host)
     }
 
     @Test fun tenTurnsUseOneWebSocket() = runBlocking {
@@ -137,7 +193,7 @@ class DuplexCallTest {
                 withTimeout(5000) {
                     val ws = peer.await()
                     ws.send("""{"type":"session.created"}""")
-                    assertTrue("semantic_vad" in received.receive())
+                    assertTrue("server_vad" in received.receive())
                     assertFalse(opened)
                     ws.send("""{"type":"session.updated"}""")
                     val append = Json.parseToJsonElement(received.receive()).jsonObject

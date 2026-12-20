@@ -2,6 +2,9 @@ package com.konglong.kbot.core.realtime
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 import java.io.Closeable
 import java.io.IOException
@@ -25,6 +28,7 @@ sealed interface CallEvent {
     data class Reply(val id: String) : CallEvent
     class Audio(val id: String, val bytes: ByteArray) : CallEvent
     data class Done(val id: String) : CallEvent
+    data class ToolCall(val callId: String, val responseId: String, val name: String, val arguments: String) : CallEvent
 }
 
 /** 一通电话独占一个连接。open 返回表示服务端已确认音频格式。 */
@@ -33,6 +37,11 @@ interface CallTransport : Closeable {
     suspend fun receive(): CallEvent
     fun send(frame: ByteArray)
     fun cancelReply()
+    fun sendVisualFrame(jpeg: ByteArray) { throw CallFailure(CallIssue.PROTOCOL) }
+    fun sendScreenContext(revision: Long, text: String) { throw CallFailure(CallIssue.PROTOCOL) }
+    fun setScreenContextDeliveredListener(listener: (Long) -> Unit) {}
+    fun sendToolOutput(callId: String, output: String) { throw CallFailure(CallIssue.PROTOCOL) }
+    fun requestResponse() { throw CallFailure(CallIssue.PROTOCOL) }
 }
 
 interface DuplexAudio : Closeable {
@@ -103,6 +112,7 @@ class DuplexCall(
     private val createAudio: () -> DuplexAudio,
     private val trace: (String) -> Unit = {},
     private val clock: () -> Long = ::monotonicMs,
+    private val executeTool: suspend (CallEvent.ToolCall) -> String = { throw CallFailure(CallIssue.PROTOCOL) },
 ) {
     suspend fun run(report: (CallPhase) -> Unit) {
         try {
@@ -120,6 +130,11 @@ class DuplexCall(
 
     private suspend fun converse(audio: DuplexAudio, report: (CallPhase) -> Unit): Unit = coroutineScope {
         val player = ReplyPlayer(this, audio, clock, trace)
+        val toolJobs = ConcurrentHashMap.newKeySet<Job>()
+        val toolSerial = Mutex()
+        data class ToolBatch(var pending: Int = 0, var serverDone: Boolean = false)
+        val toolBatches = HashMap<String, ToolBatch>()
+        val seenToolCalls = LinkedHashSet<String>()
         launch {
             audio.capture.collect { frame -> ensureActive(); transport.send(frame) }
             throw CallFailure(CallIssue.AUDIO)
@@ -132,9 +147,13 @@ class DuplexCall(
             ensureActive()
             when (event) {
                 CallEvent.SpeechStarted -> {
+                    val activeTools = toolJobs.filter { it.isActive }
+                    val generating = player.current != null || activeTools.isNotEmpty()
+                    toolBatches.clear()
+                    activeTools.forEach(Job::cancel)
+                    activeTools.joinAll()
                     endedAt = null
                     hearing = true
-                    val generating = player.current != null
                     player.interrupt()
                     if (generating) transport.cancelReply()
                     trace("call=speech cancel=$generating")
@@ -149,17 +168,67 @@ class DuplexCall(
                     player.begin(event.id, endedAt)
                     endedAt = null
                 }
+                is CallEvent.ToolCall -> {
+                    player.interrupt()
+                    if (toolJobs.count { it.isActive } >= MAX_PENDING_TOOLS) throw CallFailure(CallIssue.OVERLOAD)
+                    val duplicate = !seenToolCalls.add(event.callId)
+                    while (seenToolCalls.size > MAX_TOOL_IDS) seenToolCalls.remove(seenToolCalls.first())
+                    val batch = toolBatches.getOrPut(event.responseId) { ToolBatch() }
+                    batch.pending++
+                    val tool = launch {
+                        try {
+                            toolSerial.withLock {
+                                if (duplicate) {
+                                    trace("tool=duplicate id=${event.callId}")
+                                    transport.sendToolOutput(event.callId, "Duplicate call id; action was not repeated.")
+                                } else {
+                                    try {
+                                        val output = executeTool(event).take(MAX_TOOL_OUTPUT_CHARS)
+                                        ensureActive()
+                                        transport.sendToolOutput(event.callId, output)
+                                        trace("tool=result_sent name=${event.name}")
+                                    } catch (e: CancellationException) {
+                                        trace("tool=interrupted name=${event.name}; outcome_may_be_uncertain")
+                                        throw e
+                                    } catch (e: Exception) {
+                                        trace("tool=failed name=${event.name} type=${e.javaClass.simpleName}")
+                                        transport.sendToolOutput(event.callId, "Tool failed safely; do not repeat automatically.")
+                                    }
+                                }
+                            }
+                        } finally {
+                            toolBatches[event.responseId]?.let { pendingBatch ->
+                                pendingBatch.pending--
+                                if (pendingBatch.serverDone && pendingBatch.pending == 0) {
+                                    toolBatches.remove(event.responseId)
+                                    transport.requestResponse()
+                                }
+                            }
+                        }
+                    }
+                    toolJobs.add(tool)
+                    tool.invokeOnCompletion { toolJobs.remove(tool) }
+                }
                 is CallEvent.Audio -> if (event.id == player.current) {
                     player.enqueue(event)
                     report(CallPhase.REPLYING)
                 }
-                is CallEvent.Done -> if (event.id == player.current) {
-                    player.finish(event.id)
-                    report(CallPhase.LISTENING)
+                is CallEvent.Done -> {
+                    if (event.id == player.current) {
+                        player.finish(event.id)
+                        report(CallPhase.LISTENING)
+                    }
+                    toolBatches[event.id]?.let { batch ->
+                        batch.serverDone = true
+                        if (batch.pending == 0) {
+                            toolBatches.remove(event.id)
+                            transport.requestResponse()
+                        }
+                    }
                 }
             }
         }
     }
 
-    private companion object { const val SETUP_MS = 15_000L }
+    private companion object { const val SETUP_MS = 15_000L; const val MAX_TOOL_OUTPUT_CHARS = 8_000; const val MAX_TOOL_IDS = 256; const val MAX_PENDING_TOOLS = 4 }
 }

@@ -52,6 +52,11 @@ class DeviceModule(
 
     val sensitivityClassifier: SensitivityClassifier = DefaultSensitivityClassifier()
 
+    val screenContextChanges get() = DeviceHub.service.value?.screenContextChanges
+    /** A separate NodeStore prevents passive screen observation from invalidating action-tool node IDs. */
+    fun createScreenContextReader(): ScreenReader = AccessibilityScreenReader(appContext, NodeStore())
+    fun observeScreenContext(active: Boolean) { DeviceHub.service.value?.observeScreenContext(active) }
+
     /** 常驻悬浮球用的桥，由 AppContainer 在启动时赋值；为 null 时不显示悬浮球。 */
     var bubbleBridge: BubbleBridge? = null
         set(value) {

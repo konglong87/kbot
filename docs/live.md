@@ -87,3 +87,16 @@ Android 14 模拟器验证了语音选项、授权、失败提示与手动恢复
 `ToolDispatchGate` 为未来模型工具调用提供名字 allowlist、调用 ID 去重和屏幕 revision 检查。执行器必须继续用最新无障碍节点复核目标；版本在执行中变化时结果明确标成 `EXECUTED_SCREEN_CHANGED`，表示操作可能已发生而非回滚。取消活跃工具仍由会话持有的协程 Job 完成，不能把已派发的 Android 操作伪装为撤销。
 
 `ReconnectPolicy` 仅计算有上限的重连等待，不重放音频或工具调用。三者均未接入当前 `QwenCall` 生产通话，尚不具备 P3/P4/P5 端到端完成状态。本阶段只建立可测、供应商无关的隐私投影、工具安全门和恢复策略，真实 API 联调仍按计划留到后面。
+
+## Realtime Agent P3/P4/P5 工程闭环（无真实云端 API）
+
+- P3 屏幕共享是一次通话内显式开启的能力。开启后订阅无障碍变化，350 ms 合并后读取；独立 `NodeStore` 避免观察器覆盖手机工具正在使用的控件 ID。UI 摘要按页面 digest 去重，JPEG 最多约 1 帧/秒、原始字节上限 190 KiB。最新的一个 JPEG 和 UI 摘要只暂存到下一次语音轮次，挂断/重连时丢弃；服务端按音频 VAD 提交轮次。系统安全窗口、已知账户/支付/认证线索、含可编辑字段或可检测个人号码的页面不发送视觉帧。UI 过滤是启发式，不是通用 DLP；未被识别的敏感内容仍可能进入已授权的屏幕共享。关闭共享则既不发 UI/图像，也不向模型暴露任何手机工具。
+- P4 仅在显式共享屏幕时开放现有 `PhoneTools`。参数先解析、按 allowlist 派发、以“模型最近收到的 screen revision”对比当前 revision，再经过原有最新 UI Tree、节点 ID、目标包、敏感分类和确认门。支付/发送/删除等需用户在 KBot 安全确认框逐次批准；未响应 45 秒按拒绝。用户插话会取消模型回答和尚未完成的工具协程；已进入 Android 系统的无障碍手势不承诺可撤销，结果不确定时要求先重新读屏，绝不自动重试。
+- P5 WebSocket 仅对网络断开/连接超时重连，指数退避带随机抖动（最多 6 次，等待封顶 8 秒）；鉴权和协议错误不循环重连。每次重连新建连接/音频设备并等待一份新的屏幕版本，不重放旧音频、图片、对话转录或工具调用；因此旧模型上下文不会恢复，用户可能需要重述上一句。内存回压上限为有界事件队列、工具参数 16 KiB、工具结果 8 KiB、图片 190 KiB。
+
+核心协议用 MockWebServer 验证：session.update 配置、语音后图像/UI 轮次、function call 解码、同连接回传工具结果和 response.create、VAD 插话取消工具、敏感确认/过期 revision/断网策略等。**这证明客户端工程路径，不证明百炼真实部署接受配置、模型确实调用工具、真实图像理解正确或真机时延达到指标。** 真实 API 与真机音频/跨 App 确认验收仍需后续联调；用户离开 KBot 后，待确认操作要返回 KBot 页面处理。
+
+**协议参考（核对日期：2026-12-20）**：阿里云百炼 [Qwen-Omni-Realtime WebSocket 接入](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)、[客户端事件](https://help.aliyun.com/zh/model-studio/client-events)、[服务端事件](https://help.aliyun.com/zh/model-studio/server-events)。实现使用 `session.update` 的 `audio.input/output.format`、`input_image_buffer.append`、`response.function_call_arguments.done`、`conversation.item.create(function_call_output)` 后接 `response.create`。模型/区域是否对具体业务空间开放仍需真实账号确认。
+
+
+**Provider boundary / P5 remaining**：当前客户端实际实现的是百炼 WSS 的有限恢复和回压，尚未实现供应商已支持的 WebRTC provider。WebRTC 使用 HTTPS SDP offer/answer、RTP 音视频轨道及 DataChannel 控制；它不能复用 WSS 的 20 ms `send(frame)`/Base64 image 事件接口。需另做 Android WebRTC peer lifecycle、真实麦克风/远端音频、相机/屏幕视频轨道、DataChannel tool events、AEC/NS、后台/断网清理，并加 BYO signaling/mock + Android E2E 后才算 P5 完成。屏幕工具确认弹窗出现在 KBot；用户切到其他 App 时需回 KBot 批准。生产配置只接受 `st-` 临时 API Key；当前项目未实现后端签发服务。百炼建议长期 Key 仅留在自有后端，由后端签发短时 token；真实 API 联调前需要配置该签发服务。不会在系统无障碍覆盖层上弹出隐蔽操作确认。
