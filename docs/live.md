@@ -4,13 +4,15 @@
 
 ## 云端通话（实验功能）
 
-<img src="screenshots/live-cloud-entry.png" width="200" alt="KBot Live 页面右上角的云端通话入口">
+<img src="screenshots/live-call-modes.png" width="200" alt="默认仅语音，未配置网关"> <img src="screenshots/live-call-sharing.png" width="200" alt="开启屏幕共享后的确认说明"> <img src="screenshots/live-call-settings.png" width="200" alt="跨应用只读验收页面">
 
-1. 在 Live 右上角选择「云端通话」。请使用耳机测试。此入口独立于练习页的「仅本机识别」和「耳机插话」。
-2. 授予麦克风权限，填写阿里云百炼北京业务空间 ID 和后端签发的 `st-` 临时 API Key。当前仓库没有 token 签发后端；不要把长期 `sk-` Key 输入客户端，也不要把任何密钥发到聊天或写入仓库。
-3. 点「开始云端通话」。连接确认后持续把麦克风声音发给千问，可能产生费用。可在拨号前显式选择是否共享屏幕；默认不读屏、不操作手机。点「挂断」、返回或切到后台结束通话；网络/超时会有限重连，鉴权/协议错误需处理后重新拨号。
+1. 在 Live 右上角选择「云端通话」，建议使用耳机。默认选择 WSS，不需要部署 KBot 网关；提供百炼北京业务空间 ID 和自行获取的 `st-` 临时密钥即可。不要输入长期密钥。
+2. 如需自动取密钥或 WebRTC，先部署[个人实时网关](../server/realtime/README.md)并在构建时配置网关域名。选择相应模式，核实显示的 HTTPS 域名，输入空间 ID 和 `kb-` 访问码。访问码仅交给配置的网关，托管 WSS 每次连接重新获取短期凭证；WebRTC 由网关完成 SDP 转发。没有配置网关的构建禁用这两项，不会偷偷切换线路。
+3. 默认只发语音。可在拨号前选择「共享屏幕并允许手机操作」，需无障碍服务。授权麦克风，点「填写凭证」→「开始云端通话」。接通后会持续向百炼发送声音，可能产生费用。**切到后台不会挂断**；点「挂断」或通知中的「退出 Live」停止通话和共享。更换授权范围需要重新拨号。
 
-当前接入 qwen3.8-omni-flash-realtime，使用北京业务空间 WSS 地址。收到 session.updated 才创建录音器。20 ms 一帧，单声道 PCM16，输入 16 kHz、输出 24 kHz。WebRTC VAD 在手机本地复用同一组上行音频帧；连续约 60 ms 的语音候选会先暂停扬声器，但录音仍继续发送给云端。若云端确认 speech_started，就清空旧播放缓冲并取消旧回复，按回答 ID 丢弃迟到音频。若没有云端确认，且本地检测到至少 200 ms 静音，最多再等 600 ms 后恢复播放；持续有人声时不会自动恢复到用户说话上。依赖设备可用的系统回声消除，VAD 会把任何类似人声的输入（包括未消干净的扬声器回声）视为候选。
+**WebRTC**：单次 HTTPS 信令，等待本地 ICE 收集、远端应答和连接就绪。通过收到 `session.created` 的 DataChannel 完成 `session.update`，收到 `session.updated` 后才绑定上行轨道。RTP 承载音频和可选的限频屏幕画面，控制事件与工具输出走 DataChannel。没有相机采集，也不包含通用 TURN 中继；部分网络可能连不上。手机使用原生音频模块及可用的 AEC/NS，插话时本地静音，云端确认后保持静音至新回答；不承诺清空已经在途的 RTP 音频。不要将 WSS 首包指标当成 WebRTC 实测结果。
+
+**WSS**：当前接入 qwen3.8-omni-flash-realtime，使用北京业务空间 WSS 地址。收到 session.updated 才创建录音器。20 ms 一帧，单声道 PCM16，输入 16 kHz、输出 24 kHz。WebRTC VAD 在手机本地复用同一组上行音频帧；连续约 60 ms 的语音候选会先暂停扬声器，但录音仍继续发送给云端。若云端确认 speech_started，就清空旧播放缓冲并取消旧回复，按回答 ID 丢弃迟到音频。若没有云端确认，且本地检测到至少 200 ms 静音，最多再等 600 ms 后恢复播放；持续有人声时不会自动恢复到用户说话上。依赖设备可用的系统回声消除，VAD 会把任何类似人声的输入（包括未消干净的扬声器回声）视为候选。
 
 本机测试使用静音和程序生成的类语音信号验证 VAD 原生库可用，不代表真人或环境噪声识别率。真机外放/AEC 与插话实际停声仍待测。日志中的 afterSpeechEventMs 是收到服务端语音结束事件到收到首个音频块的间隔，并非实际开口延迟。
 
@@ -86,19 +88,17 @@ Android 14 模拟器验证了语音选项、授权、失败提示与手动恢复
 
 `ToolDispatchGate` 已接入可选屏幕共享通话，为模型工具调用执行名字 allowlist、调用 ID 去重和屏幕 revision 检查。执行器必须继续用最新无障碍节点复核目标；版本在执行中变化时结果明确标成 `EXECUTED_SCREEN_CHANGED`，表示操作可能已发生而非回滚。取消活跃工具仍由会话持有的协程 Job 完成，不能把已派发的 Android 操作伪装为撤销。
 
-`ReconnectPolicy` 为当前 Qwen WSS 通话执行有上限的网络/超时恢复，不重放音频或工具调用。P3 屏幕共享、P4 手机工具安全门和 P5 WSS 有界重连均已接入客户端路径，并有本地自动化覆盖；这不等同于真实百炼联调、WebRTC provider 或真机端到端验收。
+`ReconnectPolicy` 为当前 Qwen WSS 通话执行有上限的网络/超时恢复，不重放音频或工具调用。P3 屏幕共享、P4 手机工具安全门和 P5 WSS 有界重连均已接入客户端路径，并有本地自动化覆盖；不代表真实百炼联调或真机端到端验收。
 
-## Realtime Agent P3/P4/P5 工程闭环（无真实云端 API）
+## Realtime Agent P3/P4/P5 验证范围（无真实云端 API）
 
-- P3 屏幕共享是一次通话内显式开启的能力。开启后订阅无障碍变化，350 ms 合并后读取；独立 `NodeStore` 避免观察器覆盖手机工具正在使用的控件 ID。UI 摘要按页面 digest 去重，JPEG 最多约 1 帧/秒、原始字节上限 190 KiB。最新的一个 JPEG 和 UI 摘要只暂存到下一次语音轮次，挂断/重连时丢弃；服务端按音频 VAD 提交轮次。系统安全窗口、已知账户/支付/认证线索、含可编辑字段或可检测个人号码的页面不发送视觉帧。UI 过滤是启发式，不是通用 DLP；未被识别的敏感内容仍可能进入已授权的屏幕共享。关闭共享则既不发 UI/图像，也不向模型暴露任何手机工具。
+- P3 屏幕共享是一次通话内显式开启的能力。开启后订阅无障碍变化，350 ms 合并后读取；独立 `NodeStore` 避免观察器覆盖手机工具正在使用的控件 ID。UI 摘要按屏幕版本替换，JPEG 最多约 1 帧/秒、原始字节上限 190 KiB。WSS 的最新 JPEG 和 UI 摘要暂存到下一次语音轮次；WebRTC 在就绪后直接发送合规的屏幕帧，UI 摘要仍在说话时发送，挂断/重连时丢弃；服务端按音频 VAD 提交轮次。系统安全窗口、已知账户/支付/认证线索、含可编辑字段或可检测个人号码的页面不发送视觉帧。UI 过滤是启发式，不是通用 DLP；未被识别的敏感内容仍可能进入已授权的屏幕共享。关闭共享则既不发 UI/图像，也不向模型暴露任何手机工具。
 - P4 仅在显式共享屏幕时开放现有 `PhoneTools`。参数先解析、按 allowlist 派发、以“模型最近收到的 screen revision”对比当前 revision，再经过原有最新 UI Tree、节点 ID、目标包、敏感分类和确认门。支付/发送/删除等需用户在 KBot 安全确认框逐次批准；未响应 45 秒按拒绝。用户插话会取消模型回答和尚未完成的工具协程；已进入 Android 系统的无障碍手势不承诺可撤销，结果不确定时要求先重新读屏，绝不自动重试。
-- P5 WebSocket 仅对网络断开/连接超时重连，指数退避带随机抖动（最多 6 次，等待封顶 8 秒）；鉴权和协议错误不循环重连。每次重连新建连接/音频设备并等待一份新的屏幕版本，不重放旧音频、图片、对话转录或工具调用；因此旧模型上下文不会恢复，用户可能需要重述上一句。内存回压上限为有界事件队列、工具参数 16 KiB、工具结果 8 KiB、图片 190 KiB。
+- P5 两种通话均仅对网络断开/连接超时重连，指数退避带随机抖动（最多 6 次，等待封顶 8 秒）；鉴权和协议错误不循环重连。每次重连新建连接/音频设备并等待一份新的屏幕版本，不重放旧音频、图片、对话转录或工具调用；因此旧模型上下文不会恢复，用户可能需要重述上一句。内存回压上限为有界事件队列、工具参数 16 KiB、工具结果 8 KiB、图片 190 KiB。
 
 核心协议用 MockWebServer 验证：session.update 配置、语音后图像/UI 轮次、function call 解码、同连接回传工具结果和 response.create、VAD 插话取消工具、敏感确认/过期 revision/断网策略等。**这证明客户端工程路径，不证明百炼真实部署接受配置、模型确实调用工具、真实图像理解正确或真机时延达到指标。** 真实 API 与真机音频/跨 App 确认验收仍需后续联调；用户离开 KBot 后，待确认操作要返回 KBot 页面处理。
 
 **协议参考（核对日期：2026-12-20）**：阿里云百炼 [Qwen-Omni-Realtime WebSocket 接入](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)、[WebRTC 接入](https://help.aliyun.com/zh/model-studio/omni-realtime-webrtc-access)、[客户端事件](https://help.aliyun.com/zh/model-studio/client-events)、[服务端事件](https://help.aliyun.com/zh/model-studio/server-events)和 [API Key 防泄漏最佳实践](https://help.aliyun.com/zh/model-studio/api-key-leak-prevention)。实现使用 `session.update` 的 `audio.input/output.format`、`input_image_buffer.append`、`response.function_call_arguments.done`、`conversation.item.create(function_call_output)` 后接 `response.create`。模型/区域是否对具体业务空间开放仍需真实账号确认。
 
 
-**Provider boundary / P5 remaining**：当前客户端实际实现的是百炼 WSS 的有限恢复和回压，尚未实现供应商已支持的 WebRTC provider。WebRTC 使用 HTTPS SDP offer/answer、RTP 音视频轨道及 DataChannel 控制；它不能复用 WSS 的 20 ms `send(frame)`/Base64 image 事件接口。需另做 Android WebRTC peer lifecycle、真实麦克风/远端音频、相机/屏幕视频轨道、DataChannel tool events、AEC/NS、后台/断网清理，并加 BYO signaling/mock + Android E2E 后才算 P5 完成。屏幕工具确认弹窗出现在 KBot；用户切到其他 App 时需回 KBot 批准。生产配置只接受 `st-` 临时 API Key；当前项目未实现后端签发服务。百炼建议长期 Key 仅留在自有后端，由后端签发短时 token；真实 API 联调前需要配置该签发服务。不会在系统无障碍覆盖层上弹出隐蔽操作确认。
-
-Realtime Provider 的解耦边界、阶段验收和资源约束见 [Realtime Provider Architecture ADR](architecture/realtime-provider.md)。当前已建立 provider/session 接口并将 Qwen WSS 接入该边界；WebRTC 仍未实现。
+分层与验收见 [Realtime Provider Architecture ADR](architecture/realtime-provider.md)。本地验证不能代替真实账号权限、模型行为、真机回声与弱网验收。
