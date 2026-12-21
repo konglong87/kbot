@@ -1,0 +1,70 @@
+package com.konglong.kbot.live
+
+import com.konglong.kbot.core.realtime.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.JsonObject
+import kotlin.test.*
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CloudConnectionsTest {
+    private val events = mutableListOf<String>()
+    private var attempts = 0
+    private var calls = 0
+    private var caps = RealtimeCallCapabilities(true, true, true, true, true)
+    private val tool = CallEvent.ToolCall("c1", "response", "tap", "{}")
+    private fun runner(body: suspend (RealtimeCallRuntime, (Long) -> Unit) -> Unit): CloudConnections {
+        val provider = object : RealtimeCallProvider {
+            override val id = "test"
+            override fun supports(request: RealtimeCallRequest) = true
+            override fun create(request: RealtimeCallRequest) = object : RealtimeCallSession {
+                init { events += "create${++attempts}" }
+                override val capabilities = caps
+                private var delivered: (Long) -> Unit = {}
+                override fun setScreenContextDeliveredListener(listener: (Long) -> Unit) { delivered = listener }
+                override fun sendVisualFrame(jpeg: ByteArray) = Unit
+                override fun sendScreenContext(revision: Long, text: String) = Unit
+                override fun invalidateScreen() = Unit
+                override suspend fun run(runtime: RealtimeCallRuntime, report: (CallPhase) -> Unit) {
+                    yield()
+                    body(runtime, delivered)
+                }
+                override fun close() { events += "close" }
+            }
+        }
+        return CloudConnections(provider, { RealtimeCallRequest("test", "fake", listOf(
+            RealtimeFunction("tap", "tap", JsonObject(emptyMap())))) }, null, {
+            try { awaitCancellation() } finally { events += "stop" }
+        }, ToolDispatchGate({ 7L }, { calls++; "ok" }, setOf("tap")), {}, ReconnectPolicy(maxAttempts = 1) { it })
+    }
+
+    @Test fun disconnectStopsMonitorAndClosesBeforeBackoffWithoutReusingScreenOrTool() = runTest {
+        val run = runner { runtime, delivered ->
+            assertNotEquals("ok", runtime.executeTool(tool.copy(callId = "not-seen")))
+            delivered(7)
+            if (attempts == 1) {
+                assertEquals("ok", runtime.executeTool(tool))
+                throw CallFailure(CallIssue.NETWORK)
+            }
+            assertNotEquals("ok", runtime.executeTool(tool))
+        }
+        run.run { assertEquals(listOf("create1", "stop", "close"), events) }
+        assertEquals(1, calls)
+        assertEquals(listOf("create1", "stop", "close", "create2", "stop", "close"), events)
+    }
+
+    @Test fun capabilityMismatchClosesBeforeStartingScreen() = runTest {
+        caps = caps.copy(visualFrames = false)
+        val ex = assertFailsWith<CallFailure> { runner { _, _ -> fail() }.run {} }
+        assertEquals(CallIssue.PROTOCOL, ex.issue)
+        assertEquals(listOf("create1", "close"), events)
+    }
+
+    @Test fun authAndCancellationReleaseOnceWithoutRetry() = runTest {
+        assertFailsWith<CallFailure> { runner { _, _ -> throw CallFailure(CallIssue.AUTH) }.run {} }
+        val job = launch { runner { _, _ -> awaitCancellation() }.run {} }
+        runCurrent()
+        job.cancelAndJoin()
+        assertEquals(listOf("create1", "stop", "close", "create2", "stop", "close"), events)
+    }
+}

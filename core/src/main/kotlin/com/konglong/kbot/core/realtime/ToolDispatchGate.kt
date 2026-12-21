@@ -24,7 +24,7 @@ class ToolDispatchGate(
     suspend fun dispatch(request: RealtimeToolRequest): ToolDispatchResult = lock.withLock {
         if (request.id.isBlank() || request.name !in allowedTools) return@withLock rejected(request, "not_allowed")
         if (request.id in completed) return@withLock ToolDispatchResult(ToolDispatchStatus.DUPLICATE)
-        if (request.screenRevision != screenRevision()) return@withLock rejected(request, "stale_screen")
+        if (request.screenRevision < 0 || request.screenRevision != screenRevision()) return@withLock rejected(request, "stale_screen")
         val ticket = generation
         completed += request.id // A cancelled or failed call must never be replayed under the same id.
         while (completed.size > COMPLETED_LIMIT) completed.remove(completed.first())

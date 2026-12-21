@@ -32,6 +32,7 @@ data class RealtimeCallCapabilities(
 interface RealtimeCallSession : Closeable {
     val capabilities: RealtimeCallCapabilities
     suspend fun run(runtime: RealtimeCallRuntime, report: (CallPhase) -> Unit)
+    fun invalidateScreen()
     fun sendVisualFrame(jpeg: ByteArray)
     fun sendScreenContext(revision: Long, text: String)
     fun setScreenContextDeliveredListener(listener: (Long) -> Unit)
@@ -75,6 +76,7 @@ class QwenWebSocketProvider : RealtimeCallProvider {
             ).run(report)
         }
 
+        override fun invalidateScreen() = transport.invalidateScreen()
         override fun sendVisualFrame(jpeg: ByteArray) = transport.sendVisualFrame(jpeg)
         override fun sendScreenContext(revision: Long, text: String) = transport.sendScreenContext(revision, text)
         override fun setScreenContextDeliveredListener(listener: (Long) -> Unit) =

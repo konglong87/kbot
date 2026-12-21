@@ -73,6 +73,12 @@ class QwenCall internal constructor(
     }
 
     @Synchronized
+    fun invalidateScreen() {
+        pendingContext = null
+        pendingVisual = null
+    }
+
+    @Synchronized
     override fun sendScreenContext(revision: Long, text: String) {
         // Keep only the newest page. Send it with the next user utterance, not as a stream of chat turns.
         pendingContext = PendingContext(revision, text.take(MAX_SCREEN_CONTEXT_CHARS))
@@ -205,6 +211,7 @@ class QwenCall internal constructor(
         ?.content?.takeIf { it.isNotBlank() } ?: invalid()
     private fun invalid(): Nothing = throw CallFailure(CallIssue.PROTOCOL)
 
+    @Synchronized
     override fun close() {
         sessionReady = false
         audioStarted = false

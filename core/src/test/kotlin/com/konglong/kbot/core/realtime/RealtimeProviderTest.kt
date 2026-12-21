@@ -5,7 +5,6 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -44,6 +43,7 @@ class RealtimeProviderTest {
                 report(CallPhase.CONNECTING)
                 awaitCancellation()
             }
+            override fun invalidateScreen() = Unit
             override fun sendVisualFrame(jpeg: ByteArray) = Unit
             override fun sendScreenContext(revision: Long, text: String) = Unit
             override fun setScreenContextDeliveredListener(listener: (Long) -> Unit) = Unit
@@ -86,6 +86,7 @@ class RealtimeProviderTest {
                         runtime.executeTool(CallEvent.ToolCall("call-1", "response-1", "read_screen", "{}"))
                         report(CallPhase.LISTENING)
                     }
+                    override fun invalidateScreen() = Unit
                     override fun sendVisualFrame(jpeg: ByteArray) = Unit
                     override fun sendScreenContext(revision: Long, text: String) = Unit
                     override fun setScreenContextDeliveredListener(listener: (Long) -> Unit) { this.listener = listener }
