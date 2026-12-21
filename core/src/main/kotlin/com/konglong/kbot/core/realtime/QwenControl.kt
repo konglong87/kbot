@@ -79,7 +79,7 @@ internal class QwenControl(
                     val callId = json.field("call_id")
                     val name = json.field("name")
                     val arguments = json.field("arguments")
-                    if (arguments.length > MAX_TOOL_ARGUMENT_CHARS) invalid()
+                    if (callId.length > MAX_ID_CHARS || !FUNCTION_NAME.matches(name) || arguments.length > MAX_TOOL_ARGUMENT_CHARS) invalid()
                     try { Json.parseToJsonElement(arguments).jsonObject } catch (_: Exception) { invalid() }
                     return CallEvent.ToolCall(callId, json.field("response_id"), name, arguments)
                 }
@@ -109,6 +109,7 @@ internal class QwenControl(
         private const val MAX_TOOL_OUTPUT_CHARS = 8_000
         private const val MAX_SCREEN_CONTEXT_CHARS = 12_000
         private const val MAX_ID_CHARS = 256
+        private val FUNCTION_NAME = Regex("[a-zA-Z0-9_-]{1,64}")
         private fun config(functions: List<RealtimeFunction>, pcm: Boolean) = buildJsonObject {
             put("type", "session.update")
             putJsonObject("session") {

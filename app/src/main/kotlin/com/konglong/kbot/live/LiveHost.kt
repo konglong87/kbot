@@ -7,9 +7,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import com.konglong.kbot.core.live.*
-import com.konglong.kbot.core.confirm.ConfirmationDecision
 import com.konglong.kbot.core.confirm.ConfirmationGate
-import com.konglong.kbot.core.confirm.ConfirmationRequest
 import com.konglong.kbot.core.model.ContentBlock
 import com.konglong.kbot.core.screen.DisplayArbiter
 import com.konglong.kbot.core.screen.DisplayTarget
@@ -62,9 +60,8 @@ class LiveHost(
     val cloudPhase = phaseState.asStateFlow()
     private val cloudProblemState = MutableStateFlow<String?>(null)
     val cloudProblem = cloudProblemState.asStateFlow()
-    private val confirmationState = MutableStateFlow<ConfirmationRequest?>(null)
-    val cloudConfirmation = confirmationState.asStateFlow()
-    @Volatile private var confirmationWait: Pair<String, CompletableDeferred<ConfirmationDecision>>? = null
+    private val approvals = CloudConfirmation()
+    val cloudConfirmation = approvals.pending
     private val service get() = Intent(app, LiveMicService::class.java)
     private val feedback = MutableStateFlow<String?>(null)
     val notice = feedback.asStateFlow()
@@ -159,9 +156,7 @@ class LiveHost(
                 sharing = false
                 consent?.revoke()
                 device.observeScreenContext(false)
-                confirmationWait?.second?.complete(ConfirmationDecision.DENIED)
-                confirmationWait = null
-                confirmationState.value = null
+                approvals.deny()
                 phaseState.value = null
                 cloudJob = null
                 releaseMic()
@@ -205,15 +200,10 @@ class LiveHost(
 
     fun endCloudCall() {
         cloudJob?.cancel()
-        confirmationWait?.second?.complete(ConfirmationDecision.DENIED)
+        approvals.deny()
     }
 
-    fun resolveCloudConfirmation(id: String, approved: Boolean) {
-        val waiting = confirmationWait ?: return
-        if (waiting.first != id) return
-        confirmationState.value = null
-        waiting.second.complete(if (approved) ConfirmationDecision.APPROVED else ConfirmationDecision.DENIED)
-    }
+    fun resolveCloudConfirmation(id: String, approved: Boolean) = approvals.resolve(id, approved)
 
     private suspend fun executePhoneTool(
         request: CallEvent.ToolCall,
@@ -229,7 +219,10 @@ class LiveHost(
         val context = object : ToolContext {
             override val sessionId = sessionId
             override val botId = sessionId
-            override val confirmations = ConfirmationGate { askCloudConfirmation(it) }
+            override val confirmations = ConfirmationGate {
+                trace("confirmation=required kind=${it.kind}")
+                approvals.ask(it).also { decision -> trace("confirmation=resolved decision=$decision") }
+            }
             override suspend fun screen() = SharedScreenController(
                 delegate = screens.create(DisplayTarget.Main),
                 consent = checkNotNull(consent),
@@ -260,7 +253,7 @@ class LiveHost(
             check(consent.permitsCapture()) { "屏幕共享已停止" }
             val revision = device.screenContextChanges?.value ?: error("无障碍观察已断开")
             val raw = delegate.read()
-            check(raw.packageName != app.packageName && projector.allowsVisualFrame(raw, consent))
+            check(device.canShareWindow(raw.packageName) && projector.allowsVisualFrame(raw, consent))
             val safe = projector.sanitizeForTools(raw, consent)
                 ?: error("当前页面无法安全共享，手机工具已拒绝读取")
             check(device.screenContextChanges?.value == revision) { "读取期间屏幕已变化，请重新读取" }
@@ -273,7 +266,8 @@ class LiveHost(
             // Navigation tools may have used their cached snapshot; always bind them to this call's current window.
             if (lastSnapshot == null) read()
             val revision = device.screenContextChanges?.value ?: return ActionOutcome(false, "屏幕观察已断开")
-            if (!consent.permitsCapture() || revision != expectedRevision || revision != lastRevision || lastSnapshot == null) {
+            if (!consent.permitsCapture() || revision != expectedRevision || revision != lastRevision ||
+                !device.canShareWindow(lastSnapshot?.packageName)) {
                 return ActionOutcome(false, "屏幕版本已变化，请先重新读取")
             }
             currentCoroutineContext().ensureActive()
@@ -288,37 +282,26 @@ class LiveHost(
         }
     }
 
-    private suspend fun askCloudConfirmation(request: ConfirmationRequest): ConfirmationDecision {
-        val deferred = CompletableDeferred<ConfirmationDecision>()
-        confirmationWait = request.id to deferred
-        confirmationState.value = request
-        Log.i(TAG, "confirmation=required kind=${request.kind}")
-        return try { withTimeoutOrNull(CONFIRM_TIMEOUT_MS) { deferred.await() } ?: ConfirmationDecision.DENIED }
-        finally {
-            if (confirmationWait?.first == request.id) confirmationWait = null
-            if (confirmationState.value?.id == request.id) confirmationState.value = null
-        }
-    }
-
     private suspend fun streamScreenContext(
         transport: RealtimeCallSession,
         consent: ScreenShareConsent,
         trace: (String) -> Unit,
     ) {
-        val changes = device.screenContextChanges ?: return
+        val changes = device.screenContextChanges ?: throw CallFailure(CallIssue.PROTOCOL)
         val projector = ScreenContextProjector()
         val limiter = VisualFrameGate()
         val observer = device.createScreenContextReader()
         var lastCaptureAt = 0L
         changes.collectLatest { revision ->
             transport.invalidateScreen()
+            if (device.screenContextChanges !== changes) throw CallFailure(CallIssue.PROTOCOL)
             delay(SCREEN_DEBOUNCE_MS)
             fun current() = consent.permitsCapture() && device.screenContextChanges === changes && changes.value == revision
             if (!current()) return@collectLatest
             try {
                 val snapshot = observer.read(DisplayTarget.Main)
                 val frame = projector.project(revision, snapshot, consent)
-                if (!current() || frame == null || frame.packageName == app.packageName ||
+                if (!current() || frame == null || !device.canShareWindow(frame.packageName) ||
                     !projector.allowsVisualFrame(snapshot, consent)) {
                     trace("screen=blocked revision=$revision")
                     return@collectLatest
@@ -330,7 +313,7 @@ class LiveHost(
                 if (!current()) return@collectLatest
                 lastCaptureAt = SystemClock.elapsedRealtime()
                 val shot = screens.create(DisplayTarget.Main).screenshot() ?: return@collectLatest
-                if (current() && shot.mediaType == "image/jpeg" && limiter.accept(shot.bytes, lastCaptureAt)) {
+                if (current() && device.canShareWindow(frame.packageName) && shot.mediaType == "image/jpeg" && limiter.accept(shot.bytes, lastCaptureAt)) {
                     transport.sendVisualFrame(shot.bytes)
                     trace("screen=frame revision=$revision bytes=${shot.bytes.size}")
                 }
@@ -347,7 +330,7 @@ class LiveHost(
         pending?.complete(false)
         current?.cancel()
         cloudJob?.cancel()
-        confirmationWait?.second?.complete(ConfirmationDecision.DENIED)
+        approvals.deny()
         releaseMic()
     }
 
@@ -436,7 +419,6 @@ class LiveHost(
         const val SESSION_MS = 5 * 60_000L
         const val SCREEN_DEBOUNCE_MS = 350L
         const val SCREEN_MIN_INTERVAL_MS = 1_000L
-        const val CONFIRM_TIMEOUT_MS = 45_000L
         const val RAW_SCREENSHOT_TOOL = "take_screenshot"
         const val MAX_TOOL_SCREENSHOT_BYTES = 190 * 1024
     }

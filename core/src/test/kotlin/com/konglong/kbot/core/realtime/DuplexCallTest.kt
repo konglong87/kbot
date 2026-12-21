@@ -119,6 +119,29 @@ class DuplexCallTest {
         job.cancelAndJoin()
     }
 
+    @Test fun interruptedBatchNeverResumesOrDispatchesQueuedOrLateTools() = runTest {
+        opened = true
+        val dispatched = mutableListOf<String>()
+        val job = launch { DuplexCall(fake, { audio }, executeTool = {
+            dispatched += it.callId
+            awaitCancellation()
+        }).run {} }
+        val tool = CallEvent.ToolCall("one", "old", "tap", "{}")
+        events.send(CallEvent.Reply("old"))
+        events.send(tool)
+        events.send(tool.copy(callId = "two"))
+        events.send(CallEvent.Done("old"))
+        runCurrent()
+        events.send(CallEvent.SpeechStarted)
+        events.send(CallEvent.SpeechEnded)
+        events.send(CallEvent.Reply("old"))
+        events.send(tool.copy(callId = "late"))
+        runCurrent()
+        assertEquals(listOf("one"), dispatched)
+        assertTrue(responseRequests.isEmpty() && toolOutputs.isEmpty())
+        job.cancelAndJoin()
+    }
+
     @Test fun noMicrophoneBeforeAcknowledgement() = runTest {
         val ex = assertFailsWith<CallFailure> { call(fake).run {} }
         assertEquals(CallIssue.TIMEOUT, ex.issue)

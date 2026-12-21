@@ -108,6 +108,7 @@ class QwenWebRtcProvider(private val signaling: RtcSignaling, private val factor
     }
 
     private class RtpPlayback(private val peer: RtcPeer) : ReplyPlayback {
+        override val streamsAudio = true
         override var current: String? = null
         override suspend fun begin(id: String, speechEnd: Long?) {
             current = id
