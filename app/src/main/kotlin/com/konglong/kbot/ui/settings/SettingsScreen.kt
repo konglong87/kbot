@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.konglong.kbot.AppContainer
 import com.konglong.kbot.R
+import com.konglong.kbot.core.model.ModelPresets
 import com.konglong.kbot.core.model.ProviderKind
 import com.konglong.kbot.nav.Navigator
 import com.konglong.kbot.nav.Route
@@ -167,6 +168,19 @@ private fun ProviderCard(ui: ProviderUi, onSave: (baseUrl: String, model: String
             if (isOpenAi) {
                 Text(
                     stringResource(R.string.settings_openai_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(onClick = {
+                    val preset = ModelPresets.OPENROUTER_FREE
+                    baseUrl = preset.baseUrl
+                    model = preset.model
+                    error = null
+                }) {
+                    Text(stringResource(R.string.settings_openrouter_free_preset))
+                }
+                Text(
+                    stringResource(R.string.settings_openrouter_free_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
