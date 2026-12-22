@@ -50,4 +50,11 @@
     <string name="voice_say_confirm">要执行的操作是：%1$s。同意还是拒绝？</string>
     <string name="voice_say_failed">出错了：%1$s</string>
     <string name="voice_say_failed_unknown">出错了，没能完成。</string>
+    <string name="voice_local">本机识别</string>
+    <string name="voice_system">系统识别（可联网）</string>
+    <string name="voice_quick">快答·无工具</string>
+    <string name="voice_agent">Agent·工具</string>
+    <string name="voice_barge">有线插话</string>
+    <string name="voice_tts_failed">朗读失败，请检查中文语音包，或阅读字幕。</string>
+    <string name="voice_truncated">回复过长，后续内容请看字幕。</string>
 </resources>

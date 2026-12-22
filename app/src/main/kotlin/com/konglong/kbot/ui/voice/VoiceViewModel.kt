@@ -1,5 +1,7 @@
 package com.konglong.kbot.ui.voice
 
+import com.konglong.kbot.live.BargeIn
+import com.konglong.kbot.voice.LocalSpeech
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.konglong.kbot.core.bot.BotConfig
@@ -20,6 +22,7 @@ import com.konglong.kbot.voice.ConfirmReply
 import com.konglong.kbot.voice.ConfirmReplyParser
 import com.konglong.kbot.voice.ListenState
 import com.konglong.kbot.voice.SpeechPolicy
+import com.konglong.kbot.voice.StreamingSpeechBuffer
 import com.konglong.kbot.voice.TapAction
 import com.konglong.kbot.voice.VoiceEngine
 import com.konglong.kbot.voice.VoiceFlow
@@ -57,11 +60,14 @@ class VoiceTexts(
     val failed: (reason: String?) -> String,
 )
 
-enum class VoiceNotice { BUSY, SEND_FAILED }
+enum class VoiceNotice { BUSY, SEND_FAILED, TTS_FAILED, TRUNCATED }
 
 data class VoiceUiState(
     val phase: VoicePhase = VoicePhase.READY,
     val loading: Boolean = true,
+    val localOnly: Boolean = false,
+    val quick: Boolean = false,
+    val bargeEnabled: Boolean = false,
     val session: Session? = null,
     val bot: BotConfig? = null,
     /** 正在识别的半句话。 */
@@ -94,10 +100,15 @@ class VoiceViewModel(
     private val events: EventBus,
     private val runtime: SessionRuntime,
     private val texts: VoiceTexts,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val trace: (String) -> Unit = {},
 ) : ViewModel() {
 
     private data class Local(
         val micGranted: Boolean = false,
+        val localOnly: Boolean = false,
+        val quick: Boolean = false,
+        val bargeEnabled: Boolean = false,
         val paused: Boolean = false,
         val foreground: Boolean = true,
         val listening: Boolean = false,
@@ -113,12 +124,23 @@ class VoiceViewModel(
         val notice: VoiceNotice? = null,
     )
 
-    private val local = MutableStateFlow(Local())
+    private val device = engine as? LocalSpeech
+    private val local = MutableStateFlow(Local(localOnly = device != null))
+    private val barge = BargeIn(clock, trace)
+    private var startedAt: Long? = null
+    private var firstText = false
+    private var firstVoice = false
+    private var muted = false
+    private var lastFinal: String? = null
+    private var playing: Job? = null
+    private var generation = 0L
 
     /** 还没念完的段数（含正在念的）。 */
     private val queued = MutableStateFlow(0)
-    private val speechQueue = Channel<String>(Channel.UNLIMITED)
-    private val available = MutableStateFlow(engine.recognitionAvailable())
+    private data class Segment(val text: String, val generation: Long)
+    private val speechQueue = Channel<Segment>(MAX_QUEUED_SEGMENTS)
+    private val streamingSpeech = StreamingSpeechBuffer()
+    private val available = MutableStateFlow(recognitionAvailable())
 
     private val sessionFlow = sessions.observe(sessionId)
 
@@ -145,6 +167,7 @@ class VoiceViewModel(
         VoiceUiState(
             phase = VoiceFlow.phase(snap),
             loading = false,
+            localOnly = l.localOnly, quick = l.quick, bargeEnabled = l.bargeEnabled,
             session = session,
             bot = bot,
             partial = (listen as? ListenState.Partial)?.text.orEmpty().takeIf { l.listening }.orEmpty(),
@@ -164,10 +187,18 @@ class VoiceViewModel(
     /** 页面出现时调用，开始收事件、念回复、听用户说话。重复调用无副作用。 */
     fun attach() {
         if (job?.isActive == true) return
-        available.value = engine.recognitionAvailable()
+        available.value = recognitionAvailable()
         job = viewModelScope.launch {
             launch { collectEvents() }
             launch { speakerLoop() }
+            launch {
+                engine.speaking.collect { speaking ->
+                    if (speaking && !firstVoice && startedAt != null && local.value.confirmation == null) {
+                        firstVoice = true
+                        metric("tts_start")
+                    }
+                }
+            }
             launch { listenLoop() }
             launch { confirmLoop() }
             launch { failureLoop() }
@@ -178,8 +209,7 @@ class VoiceViewModel(
     fun detach() {
         job?.cancel()
         job = null
-        clearSpeech()
-        engine.stopSpeaking()
+        cancelAudio()
         engine.release()
         local.update { it.copy(listening = false, partial = "", turnPending = false, confirmation = null) }
     }
@@ -189,8 +219,29 @@ class VoiceViewModel(
         engine.release()
     }
 
-    fun setMicPermission(granted: Boolean) = local.update { it.copy(micGranted = granted) }
-    fun setForeground(foreground: Boolean) = local.update { it.copy(foreground = foreground) }
+    private fun metric(stage: String) {
+        startedAt?.let { trace("voice=$stage elapsedMs=${clock() - it}") }
+    }
+
+    private fun recognitionAvailable() = if (local.value.localOnly) device?.onDeviceAvailable() == true else engine.recognitionAvailable()
+
+    fun selectLocal(enabled: Boolean) {
+        if (local.value.confirmation != null || queued.value > 0) return
+        local.update { it.copy(localOnly = enabled, paused = false, listenError = null, bargeEnabled = false) }
+        available.value = recognitionAvailable()
+        trace("voice=mode local=$enabled available=${available.value}")
+    }
+
+    fun toggleQuick() = local.update { it.copy(quick = !it.quick) }
+    fun toggleBarge() = local.update { it.copy(bargeEnabled = it.localOnly && !it.bargeEnabled) }
+    fun setMicPermission(granted: Boolean) {
+        local.update { it.copy(micGranted = granted) }
+        if (!granted && queued.value > 0) interruptSpeech()
+    }
+    fun setForeground(foreground: Boolean) {
+        local.update { it.copy(foreground = foreground) }
+        if (!foreground) interruptSpeech()
+    }
     fun dismissNotice() = local.update { it.copy(notice = null) }
 
     // ---------- 用户操作 ----------
@@ -209,21 +260,20 @@ class VoiceViewModel(
     }
 
     fun stop() {
-        clearSpeech()
-        engine.stopSpeaking()
+        interruptSpeech()
         runtime.stop(sessionId)
     }
 
     fun interruptSpeech() {
-        clearSpeech()
-        engine.stopSpeaking()
+        muted = true
+        cancelAudio()
     }
 
     fun resolveConfirmation(approved: Boolean) {
         val request = local.value.confirmation ?: return
         local.update { it.copy(confirmation = null) }
-        clearSpeech()
-        engine.stopSpeaking()
+        cancelAudio()
+        muted = false
         runtime.resolveConfirmation(request.id, if (approved) ConfirmationDecision.APPROVED else ConfirmationDecision.DENIED)
     }
 
@@ -232,16 +282,43 @@ class VoiceViewModel(
     private suspend fun collectEvents() {
         events.forSession(sessionId).collect { event ->
             when (event) {
-                is KbotEvent.TextDelta -> local.update { it.copy(reply = it.reply + event.text) }
-                is KbotEvent.MessageAppended -> if (event.message.role == Role.ASSISTANT) {
-                    val text = event.message.text
-                    if (text.isNotBlank()) local.update { it.copy(reply = text) }
-                    // 带工具调用的是操作途中的旁白，只显示不念；念每一轮的最终回复
-                    SpeechPolicy.spokenText(event.message)?.let(::say)
+                is KbotEvent.TextDelta -> {
+                    local.update { it.copy(reply = it.reply + event.text) }
+                    if (!firstText) { firstText = true; metric("first_text") }
+                    if (event.speechSafe && !muted && local.value.confirmation == null) {
+                        streamingSpeech.append(event.text).forEach(::say)
+                    }
+                }
+                is KbotEvent.MessageAppended -> when (event.message.role) {
+                    Role.ASSISTANT -> {
+                        val text = event.message.text
+                        val streamed = local.value.reply
+                        if (text.isNotBlank()) local.update { it.copy(reply = text) }
+                        SpeechPolicy.spokenText(event.message)?.let { final ->
+                            if (!muted && lastFinal != final && local.value.confirmation == null) {
+                                metric("answer_done")
+                                lastFinal = final
+                                // Recover any missing tail from the durable message, never replay a spoken prefix.
+                                when {
+                                    streamingSpeech.consumed == 0 -> say(final)
+                                    final.startsWith(streamed) -> {
+                                        streamingSpeech.append(final.drop(streamed.length)).forEach(::say)
+                                        streamingSpeech.flush().forEach(::say)
+                                    }
+                                    else -> trace("voice=stream_mismatch")
+                                }
+                            }
+                        }
+                        streamingSpeech.clear()
+                    }
+                    Role.USER -> if (event.message.text.isNotBlank()) resetTurn()
                 }
                 is KbotEvent.Progress -> local.update { it.copy(step = event.step, maxSteps = event.maxSteps, stepNote = event.note) }
                 is KbotEvent.ToolStarted -> local.update { it.copy(stepNote = event.summary) }
-                is KbotEvent.ConfirmationRequested -> local.update { it.copy(confirmation = event.request) }
+                is KbotEvent.ConfirmationRequested -> {
+                    cancelAudio()
+                    local.update { it.copy(confirmation = event.request) }
+                }
                 is KbotEvent.ConfirmationResolved ->
                     local.update { if (it.confirmation?.id == event.requestId) it.copy(confirmation = null) else it }
                 is KbotEvent.StateChanged -> local.update {
@@ -257,25 +334,70 @@ class VoiceViewModel(
 
     // ---------- 朗读队列 ----------
 
-    private fun say(text: String) {
-        queued.update { it + 1 }
-        speechQueue.trySend(text)
+    private fun resetTurn() {
+        streamingSpeech.clear()
+        lastFinal = null
+        muted = false
+        firstText = false
+        firstVoice = false
     }
 
-    /** 丢掉还没开始念的，正在念的由调用方用 [VoiceEngine.stopSpeaking] 停。 */
-    private fun clearSpeech() {
+    private fun say(text: String) {
+        if (text.isBlank() || !local.value.foreground) return
+        queued.update { it + 1 }
+        if (!speechQueue.trySend(Segment(text, generation)).isSuccess) {
+            queued.update { it - 1 }
+            muted = true
+            trace("voice=queue_full limit=$MAX_QUEUED_SEGMENTS")
+            local.update { it.copy(notice = VoiceNotice.TRUNCATED) }
+        }
+    }
+
+    private fun cancelAudio() {
+        generation++
+        playing?.cancel()
+        discardPending()
+        engine.stopSpeaking()
+    }
+
+    private fun discardPending() {
+        streamingSpeech.clear()
         while (speechQueue.tryReceive().isSuccess) queued.update { it - 1 }
     }
 
-    private suspend fun speakerLoop() {
-        for (text in speechQueue) {
+    private suspend fun speakerLoop() = coroutineScope {
+        for (segment in speechQueue) {
             try {
-                engine.speak(text)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // 朗读引擎出问题不该拖垮对话，跳过这一段
+                if (segment.generation != generation) continue
+                val task = launch {
+                    try {
+                        val l = local.value
+                        if (device != null && l.bargeEnabled && l.micGranted && l.foreground && l.confirmation == null) {
+                            var interrupted = false
+                            val heard = barge.speak(device, segment.text) {
+                                interrupted = true
+                                muted = true
+                                runtime.stop(sessionId)
+                                discardPending()
+                            }
+                            if (interrupted && segment.generation == generation) {
+                                if (!heard.isNullOrBlank() && withTimeoutOrNull(TURN_PENDING_MILLIS) {
+                                    sessionFlow.first { it?.state?.isActive != true }
+                                } != null) send(heard)
+                            }
+                        } else engine.speak(segment.text)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        trace("voice=tts_failed type=${e.javaClass.simpleName}")
+                        local.update { it.copy(notice = VoiceNotice.TTS_FAILED, paused = true) }
+                        interruptSpeech()
+                    }
+                }
+                playing = task
+                task.join()
             } finally {
+                playing = null
                 queued.update { (it - 1).coerceAtLeast(0) }
             }
         }
@@ -314,7 +436,9 @@ class VoiceViewModel(
     /** 听一句；中途条件变了（页面进后台、用户暂停、出现确认）就取消，返回 null。 */
     private suspend fun listenGuarded(): String? = coroutineScope {
         local.update { it.copy(listening = true, partial = "", listenError = null) }
-        val listening = async { engine.listenOnce() }
+        val localOnly = local.value.localOnly
+        val listening = async { listen(localOnly) }
+        val modeWatcher = launch { local.first { it.localOnly != localOnly }; listening.cancel() }
         val watcher = launch {
             snapshot.first { !VoiceFlow.shouldListen(it) }
             listening.cancel()
@@ -326,14 +450,28 @@ class VoiceViewModel(
             null
         } finally {
             watcher.cancel()
+            modeWatcher.cancel()
             local.update { it.copy(listening = false, partial = "") }
         }
     }
 
+    private suspend fun listen(localOnly: Boolean): String? = try {
+        if (localOnly) device?.listenLocal {} else engine.listenOnce()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        trace("voice=listen_failed type=${e.javaClass.simpleName}")
+        local.update { it.copy(paused = true) }
+        null
+    }
+
     private suspend fun send(text: String) {
+        resetTurn()
+        startedAt = clock()
+        trace("voice=submit quick=${local.value.quick}")
         local.update { it.copy(heard = text, reply = "", step = null, stepNote = null, turnPending = true, notice = null) }
         val accepted = try {
-            runtime.send(sessionId, UserTurn(text))
+            runtime.send(sessionId, UserTurn(text, allowTools = !local.value.quick))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -353,7 +491,7 @@ class VoiceViewModel(
     // ---------- 确认：念出来，听「同意 / 拒绝」 ----------
 
     private suspend fun confirmLoop() {
-        local.map { it.confirmation }.distinctUntilChanged().collectLatest { request ->
+        local.map { state -> state.confirmation.takeIf { state.foreground && state.micGranted } }.distinctUntilChanged().collectLatest { request ->
             if (request != null) askByVoice(request)
         }
     }
@@ -363,10 +501,10 @@ class VoiceViewModel(
             say(texts.confirmPrompt(request.summary))
             queued.first { it == 0 }
             val snap = snapshot.value
-            if (!snap.recognitionAvailable || !snap.micGranted || !snap.foreground) return
+            if (local.value.notice == VoiceNotice.TTS_FAILED || !snap.recognitionAvailable || !snap.micGranted || !snap.foreground) return
             local.update { it.copy(listening = true, partial = "") }
             val heard = try {
-                engine.listenOnce()
+                listen(local.value.localOnly)
             } finally {
                 local.update { it.copy(listening = false, partial = "") }
             }
@@ -390,6 +528,7 @@ class VoiceViewModel(
     }
 
     private companion object {
+        const val MAX_QUEUED_SEGMENTS = 24
         const val SETTLE_MILLIS = 200L
         const val RETRY_MILLIS = 400L
         const val TURN_PENDING_MILLIS = 2_000L

@@ -23,7 +23,7 @@ sealed interface KbotEvent {
     data class StateChanged(override val sessionId: String, val from: SessionState, val to: SessionState, val reason: String? = null) : KbotEvent
 
     /** 助手正在生成的文字片段。一轮里可能有多段（每次模型调用一段），以 [MessageAppended] 收尾。 */
-    data class TextDelta(override val sessionId: String, val text: String) : KbotEvent
+    data class TextDelta(override val sessionId: String, val text: String, val speechSafe: Boolean = false) : KbotEvent
 
     /** 一条消息已经写进仓库（用户、助手或工具结果）。 */
     data class MessageAppended(override val sessionId: String, val message: ChatMessage) : KbotEvent

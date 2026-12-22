@@ -64,10 +64,11 @@ import com.konglong.kbot.ui.chat.viewModelFactoryOf
 @Composable
 fun SettingsScreen(container: AppContainer, nav: Navigator) {
     val vm: SettingsViewModel = viewModel(
-        factory = viewModelFactoryOf { SettingsViewModel(container.modelSettings, container.secrets) },
+        factory = viewModelFactoryOf { SettingsViewModel(container.modelSettings, container.secrets, container.connectivityChecker) },
     )
     val providers by vm.providers.collectAsStateWithLifecycle()
     val fallbacks by vm.fallbacks.collectAsStateWithLifecycle()
+    val connectivity by vm.connectivity.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val savedToast = stringResource(R.string.settings_saved_toast)
     val keyDroppedToast = stringResource(R.string.settings_key_dropped_toast)
@@ -99,7 +100,9 @@ fun SettingsScreen(container: AppContainer, nav: Navigator) {
                         !(ui.settings.kind == com.konglong.kbot.core.model.ProviderKind.OPENAI_COMPATIBLE && ui.settings.baseUrl.isNullOrBlank())
                     vm.save(ui.settings.kind, baseUrl, model, key)
                     Toast.makeText(context, if (keyDropped) keyDroppedToast else savedToast, Toast.LENGTH_LONG).show()
-                }, onClearKey = { vm.clearKey(ui.settings.kind) })
+                }, onClearKey = { vm.clearKey(ui.settings.kind) },
+                    connectivity = connectivity[ui.settings.kind] ?: ConnectivityUi(),
+                    onCheck = { vm.checkConnectivity(ui.settings.kind) })
             }
             FallbackModelsSection(fallbacks, onAdd = vm::addFallback, onRemove = vm::removeFallback)
             Text(
@@ -148,7 +151,8 @@ private fun EntryRow(icon: androidx.compose.ui.graphics.vector.ImageVector, titl
 }
 
 @Composable
-private fun ProviderCard(ui: ProviderUi, onSave: (baseUrl: String, model: String, key: String) -> Unit, onClearKey: () -> Unit) {
+private fun ProviderCard(ui: ProviderUi, onSave: (baseUrl: String, model: String, key: String) -> Unit, onClearKey: () -> Unit,
+    connectivity: ConnectivityUi, onCheck: () -> Unit) {
     val s = ui.settings
     val isOpenAi = s.kind == ProviderKind.OPENAI_COMPATIBLE
     // 以仓库里保存的值为起点；保存后值变了就重置输入。
@@ -267,6 +271,19 @@ private fun ProviderCard(ui: ProviderUi, onSave: (baseUrl: String, model: String
                 )
             }
 
+            OutlinedButton(onClick = onCheck, enabled = !connectivity.checking && s.hasApiKey) {
+                Text(stringResource(if (connectivity.checking) R.string.settings_testing else R.string.settings_test_connection))
+            }
+            connectivity.result?.let { result ->
+                Text(
+                    when (result) {
+                        is com.konglong.kbot.core.model.ConnectivityResult.Success -> stringResource(R.string.settings_connection_ok, result.elapsedMs)
+                        is com.konglong.kbot.core.model.ConnectivityResult.Failure -> stringResource(R.string.settings_connection_failed, result.message, result.elapsedMs)
+                    },
+                    color = if (result is com.konglong.kbot.core.model.ConnectivityResult.Success) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             Button(
                 onClick = {
                     val problem = validateProviderForm(s.kind, baseUrl, model, s.hasApiKey && !replacing, newKey)

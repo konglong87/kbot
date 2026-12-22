@@ -417,4 +417,34 @@ class VoiceViewModelTest {
         advanceUntilIdle()
         assertEquals(calls, voice.listenCalls)
     }
+
+    @Test fun `快答首句先播且落库不重播并补全尾句`() = runTest(dispatcher) {
+        started().toggleQuick()
+        voice.scripted.send("嗨")
+        advanceUntilIdle()
+        events.emit(KbotEvent.TextDelta(SID, "第一句。第", speechSafe = true))
+        advanceUntilIdle()
+        assertEquals(listOf("第一句。"), voice.spoken)
+        repeat(2) { events.emit(assistant("第一句。第二句")) }
+        advanceUntilIdle()
+        assertEquals(listOf("第一句。", "第二句。"), voice.spoken)
+    }
+
+    @Test fun `打断后不恢复旧流且工具旁白静音`() = runTest(dispatcher) {
+        val vm = started()
+        voice.scripted.send("嗨")
+        advanceUntilIdle()
+        events.emit(KbotEvent.TextDelta(SID, "打开设置。"))
+        events.emit(narration("打开设置。", "t"))
+        advanceUntilIdle()
+        assertTrue(voice.spoken.isEmpty())
+        voice.speakGate = CompletableDeferred()
+        events.emit(KbotEvent.TextDelta(SID, "一。二。", true))
+        advanceUntilIdle()
+        vm.interruptSpeech()
+        events.emit(KbotEvent.TextDelta(SID, "三。", true))
+        events.emit(assistant("一。二。三。"))
+        advanceUntilIdle()
+        assertEquals(listOf("一。"), voice.spoken)
+    }
 }

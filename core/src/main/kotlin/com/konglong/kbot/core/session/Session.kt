@@ -77,7 +77,7 @@ val SessionState.isActive: Boolean
     get() = this == SessionState.RUNNING || this == SessionState.AWAITING_CONFIRMATION
 
 /** 发给 session 的用户输入。 */
-data class UserTurn(val text: String, val images: List<com.konglong.kbot.core.model.ContentBlock.Image> = emptyList())
+data class UserTurn(val text: String, val images: List<com.konglong.kbot.core.model.ContentBlock.Image> = emptyList(), val allowTools: Boolean = true)
 
 /**
  * session 运行时：把仓库、智能体循环、状态机、屏幕仲裁串起来。应用级单例，生命周期跟进程一样长。

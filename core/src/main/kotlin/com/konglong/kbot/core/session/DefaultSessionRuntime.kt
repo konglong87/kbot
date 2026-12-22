@@ -77,7 +77,8 @@ class DefaultSessionRuntime(
 
 
     /** 一轮运行的现场。 */
-    private class Run {
+    private class Run(val allowTools: Boolean) {
+        var speechSafe = false
         @Volatile var job: Job? = null
         @Volatile var stopRequested = false
         @Volatile var lease: DisplayLease? = null
@@ -104,7 +105,7 @@ class DefaultSessionRuntime(
     @OptIn(DelicateCoroutinesApi::class)
     override suspend fun send(sessionId: String, turn: UserTurn): Boolean {
         recovery.join()
-        val run = Run()
+        val run = Run(turn.allowTools)
         while (true) {
             val existing = runs.putIfAbsent(sessionId, run) ?: break
             if (!existing.settled) return false
@@ -202,7 +203,8 @@ class DefaultSessionRuntime(
                 events.emit(KbotEvent.Progress(sessionId, 0, limits.maxSteps, "「${from.label}」暂时不可用（${reason.message}），改用「${to.label}」"))
             }
         }
-        val toolSet = tools.forGroups(bot.enabledToolGroups)
+        val toolSet = tools.forGroups(if (run.allowTools) bot.enabledToolGroups else emptySet())
+        run.speechSafe = toolSet.all.isEmpty()
         val history = repairDanglingToolUses(messages.list(sessionId))
         val basePrompt = SystemPrompts.build(
             bot = bot,
@@ -243,7 +245,7 @@ class DefaultSessionRuntime(
 
     private inner class TurnListener(private val sessionId: String, private val run: Run) : AgentListener {
         override fun onTextDelta(text: String) {
-            events.emit(KbotEvent.TextDelta(sessionId, text))
+            events.emit(KbotEvent.TextDelta(sessionId, text, run.speechSafe))
         }
 
         override suspend fun onMessage(message: ChatMessage) {
