@@ -15,4 +15,10 @@ object ModelPresets {
         baseUrl = "https://openrouter.ai/api/v1",
         model = "openrouter/free",
     )
+
+    /** 用户本机 settings.json 中已实测可用的文本/工具模型。密钥仍由用户自己填写。 */
+    val GPT_56_SOL = OpenAiCompatible(
+        baseUrl = "https://api.example.com/v1",
+        model = "gpt-5.6-sol",
+    )
 }
