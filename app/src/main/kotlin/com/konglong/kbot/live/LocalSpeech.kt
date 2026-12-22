@@ -14,7 +14,7 @@ internal class BargeIn(private val clock: () -> Long, private val trace: (String
     private val open = MutableStateFlow(false)
     val active: StateFlow<Boolean> = open
 
-    suspend fun speak(engine: LocalSpeech, reply: String): String? = coroutineScope {
+    suspend fun speak(engine: LocalSpeech, reply: String, onInterrupt: () -> Unit = {}): String? = coroutineScope {
         if (!engine.wiredOutput()) {
             engine.speak(reply)
             return@coroutineScope null
@@ -32,6 +32,7 @@ internal class BargeIn(private val clock: () -> Long, private val trace: (String
                         if (!started && isActive && playback.isActive && engine.speaking.value && engine.wiredOutput()) {
                             val at = clock()
                             started = true
+                            onInterrupt()
                             engine.stopSpeaking()
                             playback.cancel()
                             trace("barge=stop_requested callbackMs=${clock() - at}")

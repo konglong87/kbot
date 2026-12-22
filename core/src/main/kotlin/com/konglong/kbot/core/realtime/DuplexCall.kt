@@ -1,5 +1,6 @@
 package com.konglong.kbot.core.realtime
 
+import com.konglong.kbot.core.metrics.RealtimeMetricsRecorder
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -66,6 +67,7 @@ private class ReplyPlayer(
     private val audio: DuplexAudio,
     private val clock: () -> Long,
     private val trace: (String) -> Unit,
+    private val metrics: RealtimeMetricsRecorder? = null,
 ) : ReplyPlayback {
     private class Chunk(val bytes: ByteArray, val firstWrite: (() -> Unit)?)
     private var endedAt: Long? = null
@@ -88,9 +90,11 @@ private class ReplyPlayer(
         val firstWrite = endedAt?.let { end ->
             endedAt = null
             val received = clock()
+            metrics?.markFirstAudio()
             trace("call=first_audio afterSpeechEventMs=${received - end}")
             val callback: () -> Unit = {
                 val written = clock()
+                metrics?.markFirstSpeakerWrite()
                 trace("call=first_write afterSpeechEventMs=${written - end} queueMs=${written - received}")
             }
             callback
@@ -122,23 +126,28 @@ class DuplexCall(
     private val trace: (String) -> Unit = {},
     private val clock: () -> Long = ::monotonicMs,
     private val executeTool: suspend (CallEvent.ToolCall) -> String = { throw CallFailure(CallIssue.PROTOCOL) },
+    private val metrics: RealtimeMetricsRecorder? = null,
 ) {
     suspend fun run(report: (CallPhase) -> Unit) {
         try {
+            metrics?.start()
             report(CallPhase.CONNECTING)
             val start = clock()
             withTimeoutOrNull(SETUP_MS) { transport.open() } ?: throw CallFailure(CallIssue.TIMEOUT)
             currentCoroutineContext().ensureActive()
+            metrics?.markConnectionSetup()
             trace("call=ready setupMs=${clock() - start}")
             createAudio().use { audio -> converse(audio, report) }
         } finally {
+            metrics?.markCompleted()
             transport.close()
+            metrics?.snapshot()?.let { trace("metrics=turn firstAudioMs=${it.firstAudioMs} firstWriteMs=${it.firstSpeakerWriteMs} completedMs=${it.completedMs}") }
             trace("call=closed")
         }
     }
 
     private suspend fun converse(audio: DuplexAudio, report: (CallPhase) -> Unit): Unit = coroutineScope {
-        val player = ReplyPlayer(this, audio, clock, trace)
+        val player = ReplyPlayer(this, audio, clock, trace, metrics)
         launch {
             audio.capture.collect { frame -> ensureActive(); transport.send(frame) }
             throw CallFailure(CallIssue.AUDIO)

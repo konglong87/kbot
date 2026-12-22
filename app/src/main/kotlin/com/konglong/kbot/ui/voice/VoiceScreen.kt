@@ -81,7 +81,7 @@ fun VoiceScreen(container: AppContainer, nav: Navigator, sessionId: String) {
             )
             VoiceViewModel(
                 sessionId, container.voice, container.data.sessions, container.data.bots,
-                container.events, container.sessionRuntime, texts,
+                container.events, container.sessionRuntime, texts, trace = { android.util.Log.d("KBotVoice", it) },
             )
         },
     )
@@ -119,6 +119,7 @@ fun VoiceScreen(container: AppContainer, nav: Navigator, sessionId: String) {
     VoiceContent(
         state = state,
         onBack = { nav.pop() },
+        onLocal = { vm.selectLocal(!state.localOnly) }, onQuick = vm::toggleQuick, onBarge = vm::toggleBarge,
         onAvatarTap = { if (vm.onAvatarTap() == TapAction.REQUEST_PERMISSION) mic.request() },
         onStop = vm::stop,
         onApprove = { vm.resolveConfirmation(true) },
@@ -148,6 +149,7 @@ fun VoiceContent(
     onDeny: () -> Unit,
     onRequestPermission: () -> Unit,
     onOpenSettings: () -> Unit,
+    onLocal: () -> Unit = {}, onQuick: () -> Unit = {}, onBarge: () -> Unit = {},
 ) {
     val name = state.bot?.name ?: state.session?.title ?: stringResource(R.string.chat_unknown_bot)
     // 用 Surface 画底，文字颜色才会跟着深浅色主题走
@@ -158,6 +160,15 @@ fun VoiceContent(
             Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
         }
 
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            val idle = !state.active && state.phase != VoicePhase.SPEAKING
+            androidx.compose.material3.FilterChip(state.localOnly, onLocal, enabled = idle,
+                label = { Text(stringResource(if (state.localOnly) R.string.voice_local else R.string.voice_system)) })
+            androidx.compose.material3.FilterChip(state.quick, onQuick, enabled = idle,
+                label = { Text(stringResource(if (state.quick) R.string.voice_quick else R.string.voice_agent)) })
+            if (state.localOnly) androidx.compose.material3.FilterChip(state.bargeEnabled, onBarge, enabled = idle,
+                label = { Text(stringResource(R.string.voice_barge)) })
+        }
         if (!state.loading && state.session == null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(stringResource(R.string.voice_session_missing), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -250,7 +261,12 @@ private fun StatusText(state: VoiceUiState) {
         }
         state.notice?.let {
             Text(
-                stringResource(if (it == VoiceNotice.BUSY) R.string.voice_notice_busy else R.string.voice_notice_send_failed),
+                stringResource(when (it) {
+                    VoiceNotice.BUSY -> R.string.voice_notice_busy
+                    VoiceNotice.SEND_FAILED -> R.string.voice_notice_send_failed
+                    VoiceNotice.TTS_FAILED -> R.string.voice_tts_failed
+                    VoiceNotice.TRUNCATED -> R.string.voice_truncated
+                }),
                 Modifier.padding(top = 4.dp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,

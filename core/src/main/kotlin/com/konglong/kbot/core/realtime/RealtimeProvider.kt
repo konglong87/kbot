@@ -1,5 +1,6 @@
 package com.konglong.kbot.core.realtime
 
+import com.konglong.kbot.core.metrics.RealtimeMetricsRecorder
 import java.io.Closeable
 
 /** In-memory provider request. Its string form deliberately never reveals credential material. */
@@ -73,6 +74,7 @@ class QwenWebSocketProvider : RealtimeCallProvider {
                 createAudio = createAudio,
                 trace = runtime.trace,
                 executeTool = runtime.executeTool,
+                metrics = RealtimeMetricsRecorder(::monotonicMs),
             ).run(report)
         }
 

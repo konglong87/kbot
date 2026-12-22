@@ -68,3 +68,56 @@ class CloudConnectionsTest {
         assertEquals(listOf("create1", "stop", "close", "create2", "stop", "close"), events)
     }
 }
+
+// Fault injection stays provider-owned so retry rules can be tested without a device or internet.
+@OptIn(ExperimentalCoroutinesApi::class)
+class CloudConnectionsFaultInjectionTest {
+    @Test fun authFailureDoesNotRetry() = runTest {
+        var created = 0
+        val provider = object : RealtimeCallProvider {
+            override val id = "fault-auth"
+            override fun supports(request: RealtimeCallRequest) = true
+            override fun create(request: RealtimeCallRequest): RealtimeCallSession {
+                created++
+                return object : RealtimeCallSession {
+                    override val capabilities = RealtimeCallCapabilities(true, true, true, true, true)
+                    override suspend fun run(runtime: RealtimeCallRuntime, report: (CallPhase) -> Unit) { throw CallFailure(CallIssue.AUTH) }
+                    override fun invalidateScreen() = Unit
+                    override fun sendVisualFrame(jpeg: ByteArray) = Unit
+                    override fun sendScreenContext(revision: Long, text: String) = Unit
+                    override fun setScreenContextDeliveredListener(listener: (Long) -> Unit) = Unit
+                    override fun close() = Unit
+                }
+            }
+        }
+        val result = assertFailsWith<CallFailure> {
+            CloudConnections(provider, { RealtimeCallRequest("w", "t", emptyList()) }, null, null, ToolDispatchGate({ 1 }, { "" }, emptySet()), {}, ReconnectPolicy(maxAttempts = 6) { 0 }).run {}
+        }
+        assertEquals(CallIssue.AUTH, result.issue)
+        assertEquals(1, created)
+    }
+
+    @Test fun timeoutRetriesAtMostSixTimesAndStops() = runTest {
+        var created = 0
+        val provider = object : RealtimeCallProvider {
+            override val id = "fault-timeout"
+            override fun supports(request: RealtimeCallRequest) = true
+            override fun create(request: RealtimeCallRequest): RealtimeCallSession {
+                created++
+                return object : RealtimeCallSession {
+                    override val capabilities = RealtimeCallCapabilities(true, true, true, true, true)
+                    override suspend fun run(runtime: RealtimeCallRuntime, report: (CallPhase) -> Unit) { throw CallFailure(CallIssue.TIMEOUT) }
+                    override fun invalidateScreen() = Unit
+                    override fun sendVisualFrame(jpeg: ByteArray) = Unit
+                    override fun sendScreenContext(revision: Long, text: String) = Unit
+                    override fun setScreenContextDeliveredListener(listener: (Long) -> Unit) = Unit
+                    override fun close() = Unit
+                }
+            }
+        }
+        assertFailsWith<CallFailure> {
+            CloudConnections(provider, { RealtimeCallRequest("w", "t", emptyList()) }, null, null, ToolDispatchGate({ 1 }, { "" }, emptySet()), {}, ReconnectPolicy(maxAttempts = 6) { 0 }).run {}
+        }
+        assertEquals(7, created)
+    }
+}

@@ -290,6 +290,7 @@ class LiveHost(
         val changes = device.screenContextChanges ?: throw CallFailure(CallIssue.PROTOCOL)
         val projector = ScreenContextProjector()
         val limiter = VisualFrameGate()
+        val sampler = AdaptiveVisualSamplingPolicy()
         val observer = device.createScreenContextReader()
         var lastCaptureAt = 0L
         changes.collectLatest { revision ->
@@ -297,7 +298,7 @@ class LiveHost(
             if (device.screenContextChanges !== changes) throw CallFailure(CallIssue.PROTOCOL)
             delay(SCREEN_DEBOUNCE_MS)
             fun current() = consent.permitsCapture() && device.screenContextChanges === changes && changes.value == revision
-            if (!current()) return@collectLatest
+            if (!current() || !sampler.shouldSend(revision, SystemClock.elapsedRealtime())) return@collectLatest
             try {
                 val snapshot = observer.read(DisplayTarget.Main)
                 val frame = projector.project(revision, snapshot, consent)
@@ -315,13 +316,16 @@ class LiveHost(
                 val shot = screens.create(DisplayTarget.Main).screenshot() ?: return@collectLatest
                 if (current() && device.canShareWindow(frame.packageName) && shot.mediaType == "image/jpeg" && limiter.accept(shot.bytes, lastCaptureAt)) {
                     transport.sendVisualFrame(shot.bytes)
+                    sampler.markSent(revision, lastCaptureAt)
                     trace("screen=frame revision=$revision bytes=${shot.bytes.size}")
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: CallFailure) {
+                sampler.markFailure()
                 throw e
             } catch (e: Exception) {
+                sampler.markFailure()
                 trace("screen=unavailable type=${e.javaClass.simpleName}")
             }
         }

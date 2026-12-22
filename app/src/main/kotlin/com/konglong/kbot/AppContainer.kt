@@ -15,6 +15,7 @@ import com.konglong.kbot.core.event.EventBus
 import com.konglong.kbot.core.event.FlowEventBus
 import com.konglong.kbot.core.event.KbotEvent
 import com.konglong.kbot.core.model.DefaultModelProviderFactory
+import com.konglong.kbot.core.model.ModelConnectivityChecker
 import com.konglong.kbot.core.model.fake.DemoModelProvider
 import com.konglong.kbot.core.screen.CompositeScreenController
 import com.konglong.kbot.core.screen.DisplayTarget
@@ -45,6 +46,8 @@ class AppContainer(private val context: Context) {
     val data = DataModule(context)
     val secrets: SecretStore = KeystoreSecretStore(context)
     val modelSettings: ModelSettings = PrefsModelSettings(context, secrets)
+    val modelProviderFactory = DefaultModelProviderFactory(fake = DemoModelProvider())
+    val connectivityChecker = ModelConnectivityChecker(modelProviderFactory)
 
     val shell = ShellModule(context, appScope)
     val device = DeviceModule(context, appScope, events, stopSession = { sessionRuntime.stop(it) })
@@ -95,7 +98,7 @@ class AppContainer(private val context: Context) {
             sessions = data.sessions,
             messages = data.messages,
             settings = modelSettings,
-            providers = DefaultModelProviderFactory(fake = DemoModelProvider()),
+            providers = modelProviderFactory,
             agent = DefaultAgentRunner(),
             tools = tools,
             events = events,

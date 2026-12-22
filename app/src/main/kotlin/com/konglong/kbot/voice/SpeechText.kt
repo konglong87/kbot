@@ -11,7 +11,7 @@ object SpeechText {
     /** 一段朗读的字数上限：太长的段落引擎会卡顿，也没法中途打断。 */
     const val DEFAULT_CHUNK = 120
 
-    private val fence = Regex("^\\s*(```|~~~)")
+    internal val fence = Regex("^\\s*(```|~~~)")
     private val tableRule = Regex("^\\s*\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?\\s*$")
     private val horizontalRule = Regex("^\\s*([-*_])(\\s*\\1){2,}\\s*$")
     private val heading = Regex("^\\s{0,3}#{1,6}\\s+")
@@ -27,8 +27,8 @@ object SpeechText {
     private val strike = Regex("~~(.+?)~~")
     private val spaces = Regex("[ \\t\\u00A0]+")
 
-    private const val END_MARKS = "。！？!?；;…"
-    private const val SOFT_MARKS = "，,、：:"
+    internal const val END_MARKS = "。！？!?；;…"
+    internal const val SOFT_MARKS = "，,、：:"
 
     /** 清理后的文字，每个原始行一行；清理完什么都不剩时返回空串。 */
     fun clean(markdown: String): String {

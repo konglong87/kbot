@@ -222,14 +222,21 @@ class VoiceModule(context: Context) : LocalSpeech {
             override fun onDone(utteranceId: String?) = finished(utteranceId)
 
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) = finished(utteranceId)
-            override fun onError(utteranceId: String?, errorCode: Int) = finished(utteranceId)
+            override fun onError(utteranceId: String?) = failed(utteranceId)
+            override fun onError(utteranceId: String?, errorCode: Int) = failed(utteranceId)
             override fun onStop(utteranceId: String?, interrupted: Boolean) = finished(utteranceId)
         })
         return true
     }
 
     /** 回调来自引擎的线程，切回主线程再判断是不是最后一段。 */
+    private fun failed(id: String?) = runOnMain {
+        if (id?.startsWith("kbot-$utteranceCounter-") == true) {
+            tts?.stop()
+            utteranceDone?.completeExceptionally(IllegalStateException("TTS failed"))
+        }
+    }
+
     private fun finished(utteranceId: String?) {
         runOnMain { if (utteranceId != null && utteranceId == lastUtteranceId) utteranceDone?.complete(Unit) }
     }
@@ -238,7 +245,7 @@ class VoiceModule(context: Context) : LocalSpeech {
         val chunks = SpeechText.prepare(text)
         if (chunks.isEmpty()) return
         speakLock.withLock {
-            val engine = ttsEngine() ?: return
+            val engine = withTimeoutOrNull(INIT_MS) { ttsEngine() } ?: error("TTS unavailable")
             withContext(Dispatchers.Main.immediate) {
                 val done = CompletableDeferred<Unit>()
                 val token = ++utteranceCounter
@@ -248,11 +255,11 @@ class VoiceModule(context: Context) : LocalSpeech {
                 try {
                     chunks.forEachIndexed { i, chunk ->
                         val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-                        if (engine.speak(chunk, mode, null, "kbot-$token-$i") == TextToSpeech.ERROR) return@withContext
+                        if (engine.speak(chunk, mode, null, "kbot-$token-$i") == TextToSpeech.ERROR) error("TTS enqueue failed")
                     }
                     // 引擎假死时不会回调，给个够长的上限，免得界面永远停在「在说」
                     val budget = SPEAK_BASE_MILLIS + chunks.sumOf { it.length } * SPEAK_PER_CHAR_MILLIS
-                    withTimeoutOrNull(budget) { done.await() }
+                    withTimeoutOrNull(budget) { done.await() } ?: error("TTS timeout")
                 } finally {
                     if (!done.isCompleted) engine.stop()
                     firstUtteranceId = null
@@ -288,6 +295,7 @@ class VoiceModule(context: Context) : LocalSpeech {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
         }
         const val LANGUAGE_TAG = "zh-CN"
+        const val INIT_MS = 8_000L
         const val SPEAK_BASE_MILLIS = 20_000L
         const val SPEAK_PER_CHAR_MILLIS = 600L
     }

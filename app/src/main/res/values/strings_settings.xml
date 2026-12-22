@@ -60,4 +60,8 @@
     <string name="settings_fallback_kind_openai">OpenAI 兼容</string>
     <string name="settings_fallback_kind_fake">演示</string>
     <string name="settings_key_dropped_toast">服务地址换了，原来的 API Key 已作废，请重新输入。</string>
+    <string name="settings_test_connection">测试连接</string>
+    <string name="settings_testing">测试中…</string>
+    <string name="settings_connection_ok">连接成功，耗时 %1$d ms</string>
+    <string name="settings_connection_failed">连接失败，%1$s（%2$d ms）</string>
 </resources>

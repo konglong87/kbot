@@ -116,6 +116,19 @@ class DefaultSessionRuntimeTest {
 
     // ---- 正常路径 ----
 
+    @Test fun quickVoiceDisablesToolsForOneTurnOnly() = runTest {
+        val env = Env(this, tools = listOf(FakeTool("tap", "phone")))
+        val model = FunctionProvider { reply("你好。") }
+        env.model = model
+        val s = env.newSession()
+        for (enabled in listOf(false, true)) {
+            assertTrue(env.runtime.send(s.id, UserTurn("hi", allowTools = enabled)))
+            env.awaitState(s.id, SessionState.COMPLETED)
+            assertEquals(enabled, model.requests.last().tools.isNotEmpty())
+            assertEquals(!enabled, env.eventsOf<KbotEvent.TextDelta>().last().speechSafe)
+        }
+    }
+
     @Test
     fun `一问一答正常结束`() = runTest {
         val env = Env(this)
