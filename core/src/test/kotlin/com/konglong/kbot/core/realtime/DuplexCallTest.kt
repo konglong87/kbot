@@ -72,6 +72,7 @@ class DuplexCallTest {
         val job = launch {
             DuplexCall(fake, { audio }, executeTool = { "read ${it.name}" }).run {}
         }
+        events.send(CallEvent.Reply("resp-tools"))
         events.send(CallEvent.ToolCall("c-1", "resp-tools", "read_screen", "{}"))
         runCurrent()
         assertEquals(listOf("c-1" to "read read_screen"), toolOutputs)
@@ -89,6 +90,7 @@ class DuplexCallTest {
                 it.callId
             }).run {}
         }
+        events.send(CallEvent.Reply("resp-tools"))
         events.send(CallEvent.ToolCall("first", "resp-tools", "read_screen", "{}"))
         events.send(CallEvent.ToolCall("second", "resp-tools", "scroll", "{}"))
         events.send(CallEvent.Done("resp-tools"))
@@ -106,6 +108,7 @@ class DuplexCallTest {
         val job = launch {
             DuplexCall(fake, { audio }, executeTool = { try { awaitCancellation() } finally { cancelledTool = true } }).run {}
         }
+        events.send(CallEvent.Reply("resp-tools"))
         events.send(CallEvent.ToolCall("c-2", "resp-tools", "tap", "{}"))
         runCurrent()
         events.send(CallEvent.SpeechStarted)
@@ -113,6 +116,29 @@ class DuplexCallTest {
         assertTrue(cancelledTool)
         assertEquals(1, cancelled)
         assertTrue(toolOutputs.isEmpty())
+        job.cancelAndJoin()
+    }
+
+    @Test fun interruptedBatchNeverResumesOrDispatchesQueuedOrLateTools() = runTest {
+        opened = true
+        val dispatched = mutableListOf<String>()
+        val job = launch { DuplexCall(fake, { audio }, executeTool = {
+            dispatched += it.callId
+            awaitCancellation()
+        }).run {} }
+        val tool = CallEvent.ToolCall("one", "old", "tap", "{}")
+        events.send(CallEvent.Reply("old"))
+        events.send(tool)
+        events.send(tool.copy(callId = "two"))
+        events.send(CallEvent.Done("old"))
+        runCurrent()
+        events.send(CallEvent.SpeechStarted)
+        events.send(CallEvent.SpeechEnded)
+        events.send(CallEvent.Reply("old"))
+        events.send(tool.copy(callId = "late"))
+        runCurrent()
+        assertEquals(listOf("one"), dispatched)
+        assertTrue(responseRequests.isEmpty() && toolOutputs.isEmpty())
         job.cancelAndJoin()
     }
 

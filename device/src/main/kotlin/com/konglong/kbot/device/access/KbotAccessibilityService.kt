@@ -99,6 +99,7 @@ class KbotAccessibilityService : AccessibilityService() {
         screenContextObserved = false
         originalTypes = null
         if (DeviceHub.service.value === this) DeviceHub.service.value = null
+        screenRevisions.value++ // Invalidate pending cloud context even when no further accessibility event arrives.
         scope?.cancel()
         scope = null
         bubble?.dispose()

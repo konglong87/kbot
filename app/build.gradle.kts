@@ -9,6 +9,11 @@ android {
     namespace = "com.konglong.kbot"
     compileSdk = 36
     defaultConfig {
+        val gateway = providers.gradleProperty("kbotRealtimeGateway").orNull.orEmpty()
+        require(gateway.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:[0-9]{1,5})?").matches(gateway)) {
+            "kbotRealtimeGateway must be an HTTPS origin, without a path or credentials"
+        }
+        buildConfigField("String", "REALTIME_GATEWAY", "\"$gateway\"")
         applicationId = "com.konglong.kbot"
         minSdk = 30
         targetSdk = 35
@@ -40,7 +45,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     packaging {
         resources {
             excludes += setOf(
@@ -65,6 +70,7 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.webrtc.vad)
+    implementation(libs.webrtc.android)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)

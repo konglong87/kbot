@@ -1,5 +1,7 @@
 package com.konglong.kbot.device
 
+import android.app.KeyguardManager
+import android.view.accessibility.AccessibilityWindowInfo
 import android.content.Context
 import com.konglong.kbot.core.event.EventBus
 import com.konglong.kbot.core.screen.ScreenActuator
@@ -53,6 +55,19 @@ class DeviceModule(
     val sensitivityClassifier: SensitivityClassifier = DefaultSensitivityClassifier()
 
     val screenContextChanges get() = DeviceHub.service.value?.screenContextChanges
+    /** Cloud sharing needs one focused application, not a merged tree from a modal and its background. */
+    fun canShareWindow(pkg: String?): Boolean {
+        if (pkg.isNullOrBlank() || pkg == appContext.packageName || pkg in BLOCKED_SURFACES ||
+            appContext.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
+        val windows = DeviceHub.service.value?.windows ?: return false
+        val focused = windows.singleOrNull { it.isFocused } ?: return false
+        if (focused.type != AccessibilityWindowInfo.TYPE_APPLICATION || focused.root?.packageName?.toString() != pkg) return false
+        return windows.none { window ->
+            window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
+                (window.type == AccessibilityWindowInfo.TYPE_APPLICATION && window.id != focused.id)
+        }
+    }
+
     /** A separate NodeStore prevents passive screen observation from invalidating action-tool node IDs. */
     fun createScreenContextReader(): ScreenReader = AccessibilityScreenReader(appContext, NodeStore())
     fun observeScreenContext(active: Boolean) { DeviceHub.service.value?.observeScreenContext(active) }
@@ -102,3 +117,6 @@ class DeviceModule(
         }
     }
 }
+
+private val BLOCKED_SURFACES = setOf("android", "com.android.systemui", "com.android.permissioncontroller",
+    "com.google.android.permissioncontroller", "com.android.packageinstaller", "com.google.android.packageinstaller")

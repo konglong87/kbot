@@ -2,9 +2,6 @@ package com.konglong.kbot.core.realtime
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 import java.io.Closeable
 import java.io.IOException
@@ -32,14 +29,17 @@ sealed interface CallEvent {
 }
 
 /** 一通电话独占一个连接。open 返回表示服务端已确认音频格式。 */
-interface CallTransport : Closeable {
+interface CallTransport : Closeable, CallControl {
     suspend fun open()
-    suspend fun receive(): CallEvent
     fun send(frame: ByteArray)
-    fun cancelReply()
     fun sendVisualFrame(jpeg: ByteArray) { throw CallFailure(CallIssue.PROTOCOL) }
     fun sendScreenContext(revision: Long, text: String) { throw CallFailure(CallIssue.PROTOCOL) }
     fun setScreenContextDeliveredListener(listener: (Long) -> Unit) {}
+}
+
+interface CallControl {
+    suspend fun receive(): CallEvent
+    fun cancelReply()
     fun sendToolOutput(callId: String, output: String) { throw CallFailure(CallIssue.PROTOCOL) }
     fun requestResponse() { throw CallFailure(CallIssue.PROTOCOL) }
 }
@@ -51,21 +51,30 @@ interface DuplexAudio : Closeable {
     fun flush()
 }
 
+internal interface ReplyPlayback {
+    val current: String?
+    val streamsAudio: Boolean get() = false
+    suspend fun begin(id: String, speechEnd: Long?)
+    fun enqueue(chunk: CallEvent.Audio)
+    fun finish(id: String)
+    suspend fun interrupt()
+}
+
 /** 网络收包不等待播放。插话时取消整个旧队列，包括已经被播放器取出的块。 */
 private class ReplyPlayer(
     private val scope: CoroutineScope,
     private val audio: DuplexAudio,
     private val clock: () -> Long,
     private val trace: (String) -> Unit,
-) {
+) : ReplyPlayback {
     private class Chunk(val bytes: ByteArray, val firstWrite: (() -> Unit)?)
     private var endedAt: Long? = null
     private var writer: Job? = null
     private var queue = Channel<Chunk>(QUEUE_LIMIT)
-    var current: String? = null
+    override var current: String? = null
         private set
 
-    suspend fun begin(id: String, speechEnd: Long?) {
+    override suspend fun begin(id: String, speechEnd: Long?) {
         if (writer != null) interrupt()
         current = id
         endedAt = speechEnd
@@ -74,7 +83,7 @@ private class ReplyPlayer(
         writer = scope.launch { for (chunk in chunks) audio.play(chunk.bytes, chunk.firstWrite) }
     }
 
-    fun enqueue(chunk: CallEvent.Audio) {
+    override fun enqueue(chunk: CallEvent.Audio) {
         if (current != chunk.id) return
         val firstWrite = endedAt?.let { end ->
             endedAt = null
@@ -89,14 +98,14 @@ private class ReplyPlayer(
         if (queue.trySend(Chunk(chunk.bytes, firstWrite)).isFailure) throw CallFailure(CallIssue.OVERLOAD)
     }
 
-    fun finish(id: String) {
+    override fun finish(id: String) {
         if (current == id) {
             current = null
             queue.close() // 生成结束时播放器仍可能有积压；下次插话仍需 flush。
         }
     }
 
-    suspend fun interrupt() {
+    override suspend fun interrupt() {
         current = null
         writer?.cancelAndJoin()
         writer = null
@@ -109,7 +118,7 @@ private class ReplyPlayer(
 
 class DuplexCall(
     private val transport: CallTransport,
-    private val createAudio: () -> DuplexAudio,
+    private val createAudio: suspend () -> DuplexAudio,
     private val trace: (String) -> Unit = {},
     private val clock: () -> Long = ::monotonicMs,
     private val executeTool: suspend (CallEvent.ToolCall) -> String = { throw CallFailure(CallIssue.PROTOCOL) },
@@ -130,105 +139,140 @@ class DuplexCall(
 
     private suspend fun converse(audio: DuplexAudio, report: (CallPhase) -> Unit): Unit = coroutineScope {
         val player = ReplyPlayer(this, audio, clock, trace)
-        val toolJobs = ConcurrentHashMap.newKeySet<Job>()
-        val toolSerial = Mutex()
-        data class ToolBatch(var pending: Int = 0, var serverDone: Boolean = false)
-        val toolBatches = HashMap<String, ToolBatch>()
-        val seenToolCalls = LinkedHashSet<String>()
         launch {
             audio.capture.collect { frame -> ensureActive(); transport.send(frame) }
             throw CallFailure(CallIssue.AUDIO)
         }
-        report(CallPhase.LISTENING)
+        Conversation(transport, player, clock, trace, executeTool).run(report)
+    }
+
+    private companion object { const val SETUP_MS = 15_000L }
+}
+
+/** Media-independent response, interruption and tool ordering. */
+internal class Conversation(
+    private val transport: CallControl,
+    private val player: ReplyPlayback,
+    private val clock: () -> Long,
+    private val trace: (String) -> Unit,
+    private val executeTool: suspend (CallEvent.ToolCall) -> String,
+) {
+    suspend fun run(report: (CallPhase) -> Unit): Unit = coroutineScope {
+        val tools = ToolQueue(this, transport, executeTool, trace)
+        val responses = LinkedHashSet<String>()
+        var active: String? = null
+        var hasTools = false
         var hearing = false
         var endedAt: Long? = null
+        report(CallPhase.LISTENING)
         while (isActive) {
             val event = transport.receive()
             ensureActive()
             when (event) {
                 CallEvent.SpeechStarted -> {
-                    val activeTools = toolJobs.filter { it.isActive }
-                    val generating = player.current != null || activeTools.isNotEmpty()
-                    toolBatches.clear()
-                    activeTools.forEach(Job::cancel)
-                    activeTools.joinAll()
-                    endedAt = null
+                    val generating = active != null || tools.busy
+                    active = null
+                    hasTools = false
                     hearing = true
+                    endedAt = null
+                    tools.cancel()
                     player.interrupt()
                     if (generating) transport.cancelReply()
                     trace("call=speech cancel=$generating")
                     report(CallPhase.HEARING)
+                    tools.join()
                 }
                 CallEvent.SpeechEnded -> {
                     hearing = false
                     endedAt = clock()
                     report(CallPhase.THINKING)
                 }
-                is CallEvent.Reply -> if (!hearing) {
+                is CallEvent.Reply -> {
+                    if (!responses.add(event.id)) continue
+                    if (responses.size > HISTORY) responses.remove(responses.first())
+                    if (hearing) continue
+                    active = event.id
+                    hasTools = false
                     player.begin(event.id, endedAt)
+                    if (player.streamsAudio) report(CallPhase.REPLYING)
                     endedAt = null
                 }
                 is CallEvent.ToolCall -> {
-                    player.interrupt()
-                    if (toolJobs.count { it.isActive } >= MAX_PENDING_TOOLS) throw CallFailure(CallIssue.OVERLOAD)
-                    val duplicate = !seenToolCalls.add(event.callId)
-                    while (seenToolCalls.size > MAX_TOOL_IDS) seenToolCalls.remove(seenToolCalls.first())
-                    val batch = toolBatches.getOrPut(event.responseId) { ToolBatch() }
-                    batch.pending++
-                    val tool = launch {
-                        try {
-                            toolSerial.withLock {
-                                if (duplicate) {
-                                    trace("tool=duplicate id=${event.callId}")
-                                    transport.sendToolOutput(event.callId, "Duplicate call id; action was not repeated.")
-                                } else {
-                                    try {
-                                        val output = executeTool(event).take(MAX_TOOL_OUTPUT_CHARS)
-                                        ensureActive()
-                                        transport.sendToolOutput(event.callId, output)
-                                        trace("tool=result_sent name=${event.name}")
-                                    } catch (e: CancellationException) {
-                                        trace("tool=interrupted name=${event.name}; outcome_may_be_uncertain")
-                                        throw e
-                                    } catch (e: Exception) {
-                                        trace("tool=failed name=${event.name} type=${e.javaClass.simpleName}")
-                                        transport.sendToolOutput(event.callId, "Tool failed safely; do not repeat automatically.")
-                                    }
-                                }
-                            }
-                        } finally {
-                            toolBatches[event.responseId]?.let { pendingBatch ->
-                                pendingBatch.pending--
-                                if (pendingBatch.serverDone && pendingBatch.pending == 0) {
-                                    toolBatches.remove(event.responseId)
-                                    transport.requestResponse()
-                                }
-                            }
-                        }
+                    if (hearing || active != event.responseId) {
+                        trace("tool=dropped reason=inactive_response")
+                        continue
                     }
-                    toolJobs.add(tool)
-                    tool.invokeOnCompletion { toolJobs.remove(tool) }
+                    player.interrupt()
+                    report(CallPhase.THINKING)
+                    tools.submit(event)
+                    hasTools = true
                 }
                 is CallEvent.Audio -> if (event.id == player.current) {
                     player.enqueue(event)
                     report(CallPhase.REPLYING)
                 }
-                is CallEvent.Done -> {
-                    if (event.id == player.current) {
-                        player.finish(event.id)
-                        report(CallPhase.LISTENING)
-                    }
-                    toolBatches[event.id]?.let { batch ->
-                        batch.serverDone = true
-                        if (batch.pending == 0) {
-                            toolBatches.remove(event.id)
-                            transport.requestResponse()
-                        }
-                    }
+                is CallEvent.Done -> if (event.id == active) {
+                    active = null
+                    player.finish(event.id)
+                    if (hasTools) tools.continueResponse() else report(CallPhase.LISTENING)
                 }
             }
         }
     }
 
-    private companion object { const val SETUP_MS = 15_000L; const val MAX_TOOL_OUTPUT_CHARS = 8_000; const val MAX_TOOL_IDS = 256; const val MAX_PENDING_TOOLS = 4 }
+    private companion object { const val HISTORY = 256 }
+}
+
+/** Only the receive loop mutates the queue. Link jobs before dispatch to guarantee FIFO even on multi-threaded IO. */
+private class ToolQueue(
+    private val scope: CoroutineScope,
+    private val transport: CallControl,
+    private val execute: suspend (CallEvent.ToolCall) -> String,
+    private val trace: (String) -> Unit,
+) {
+    private val jobs = mutableListOf<Job>()
+    private val seen = LinkedHashSet<String>()
+    val busy get() = jobs.any { it.isActive }
+
+    fun submit(event: CallEvent.ToolCall) {
+        if (!seen.add(event.callId)) {
+            trace("tool=dropped reason=duplicate")
+            return
+        }
+        if (seen.size > MAX_IDS) seen.remove(seen.first())
+        enqueue(MAX_PENDING) {
+            val output = try {
+                execute(event).take(MAX_OUTPUT_CHARS)
+            } catch (e: CancellationException) {
+                trace("tool=interrupted outcome_may_be_uncertain")
+                throw e
+            } catch (e: Exception) {
+                trace("tool=failed type=${e.javaClass.simpleName}")
+                "Tool failed safely; do not repeat automatically."
+            }
+            currentCoroutineContext().ensureActive()
+            transport.sendToolOutput(event.callId, output)
+            trace("tool=result_sent")
+        }
+    }
+
+    fun continueResponse() = enqueue(MAX_PENDING + 1) { transport.requestResponse() }
+    fun cancel() = jobs.forEach(Job::cancel)
+    suspend fun join() { jobs.joinAll(); jobs.clear() }
+
+    private fun enqueue(limit: Int, action: suspend () -> Unit) {
+        jobs.removeAll { it.isCompleted }
+        if (jobs.size >= limit) throw CallFailure(CallIssue.OVERLOAD)
+        val previous = jobs.lastOrNull()
+        jobs += scope.launch {
+            previous?.join()
+            ensureActive()
+            action()
+        }
+    }
+    private companion object {
+        const val MAX_PENDING = 4
+        const val MAX_IDS = 256
+        const val MAX_OUTPUT_CHARS = 8_000
+    }
 }

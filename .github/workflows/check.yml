@@ -19,5 +19,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Realtime gateway (local fixtures only)
+        working-directory: server/realtime
+        run: go test ./...
       - name: 单元测试和 debug 包
         run: ./scripts/check.sh

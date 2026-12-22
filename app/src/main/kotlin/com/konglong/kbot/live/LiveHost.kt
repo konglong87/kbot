@@ -7,9 +7,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import com.konglong.kbot.core.live.*
-import com.konglong.kbot.core.confirm.ConfirmationDecision
 import com.konglong.kbot.core.confirm.ConfirmationGate
-import com.konglong.kbot.core.confirm.ConfirmationRequest
 import com.konglong.kbot.core.model.ContentBlock
 import com.konglong.kbot.core.screen.DisplayArbiter
 import com.konglong.kbot.core.screen.DisplayTarget
@@ -30,7 +28,6 @@ import com.konglong.kbot.device.DeviceModule
 import com.konglong.kbot.realtime.AndroidDuplexAudio
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
-import java.util.concurrent.atomic.AtomicLong
 import com.konglong.kbot.device.overlay.LiveOverlay
 import com.konglong.kbot.voice.VoiceModule
 import kotlinx.coroutines.*
@@ -47,7 +44,13 @@ class LiveHost(
     private val device: DeviceModule,
     private val screens: ScreenControllerFactory,
     private val registeredTools: ToolRegistry,
+    callProvider: RealtimeCallProvider = QwenWebSocketProvider(),
 ) {
+    internal val routes = CloudRoutes(app, callProvider)
+    internal var activeRoute = CloudRoute.DIRECT
+        private set
+    internal var sharing = false
+        private set
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var current: Job? = null
     private var pending: CompletableDeferred<Boolean>? = null
@@ -57,15 +60,14 @@ class LiveHost(
     val cloudPhase = phaseState.asStateFlow()
     private val cloudProblemState = MutableStateFlow<String?>(null)
     val cloudProblem = cloudProblemState.asStateFlow()
-    private val confirmationState = MutableStateFlow<ConfirmationRequest?>(null)
-    val cloudConfirmation = confirmationState.asStateFlow()
-    @Volatile private var confirmationWait: Pair<String, CompletableDeferred<ConfirmationDecision>>? = null
+    private val approvals = CloudConfirmation()
+    val cloudConfirmation = approvals.pending
     private val service get() = Intent(app, LiveMicService::class.java)
     private val feedback = MutableStateFlow<String?>(null)
     val notice = feedback.asStateFlow()
 
     suspend fun open(activity: Activity, mic: Boolean, mode: VoiceMode) {
-        if (pending != null) return
+        if (pending != null || cloudJob != null || phaseState.value != null) return
         current?.cancelAndJoin()
         feedback.value = null
         var launched = false
@@ -108,47 +110,42 @@ class LiveHost(
     internal fun ready(id: String, success: Boolean) = token == id && pending?.complete(success) == true
     internal fun micLost(id: String) { if (token == id) end() }
 
-    suspend fun startCloudCall(workspace: String, apiKey: String, shareScreen: Boolean): Boolean {
+    internal fun startCloudCall(route: CloudRoute, workspace: String, apiKey: String, shareScreen: Boolean): Boolean {
+        val provider = routes.provider(route) ?: return false
         if (cloudJob != null || current != null || token != null) return false
-        if (!QwenCall.validWorkspace(workspace) || !QwenCall.validTemporaryToken(apiKey)) {
-            cloudProblemState.value = "请输入北京业务空间 ID 和后端签发的 st- 临时 API Key。"
-            return false
-        }
-        cloudProblemState.value = null
-        phaseState.value = CallPhase.CONNECTING
-        if (shareScreen && device.screenContextChanges == null) {
-            phaseState.value = null
-            cloudProblemState.value = "屏幕共享需要先开启 KBot 无障碍服务。"
-            return false
-        }
-        if (!prepareMic()) {
-            phaseState.value = null
-            cloudProblemState.value = "前台麦克风服务未能启动，请检查权限并重试。"
-            return false
-        }
-        val consent = if (shareScreen) ScreenShareConsent.grantForCurrentCall() else null
         val phoneTools = if (shareScreen) ToolRegistry(
             registeredTools.forGroups(setOf(ToolGroups.PHONE)).all.filter { it.spec.name != RAW_SCREENSHOT_TOOL },
         ) else ToolRegistry(emptyList())
         val functions = phoneTools.specs().map { RealtimeFunction(it.name, it.description, it.inputSchema) }
         val sessionId = "live-${UUID.randomUUID()}"
-        try { QwenCall(workspace, apiKey, functions).close() } catch (e: Exception) {
-            phaseState.value = null
-            cloudProblemState.value = "业务空间或 API Key 格式不正确。"
-            releaseMic()
+        val callRequest = RealtimeCallRequest(workspace, apiKey, functions)
+        if (!QwenCall.validWorkspace(workspace) || !route.valid(apiKey)) {
+            cloudProblemState.value = "请检查北京业务空间 ID 和当前连接方式的凭证。"
             return false
         }
-        cloudJob = scope.launch {
+        if (shareScreen && device.screenContextChanges == null) {
+            cloudProblemState.value = "屏幕共享需要先开启 KBot 无障碍服务。"
+            return false
+        }
+        cloudProblemState.value = null
+        activeRoute = route
+        sharing = shareScreen
+        phaseState.value = CallPhase.CONNECTING
+        val consent = if (shareScreen) ScreenShareConsent.grantForCurrentCall() else null
+        // Assign ownership before the first suspension; hang-up also cancels foreground-service setup.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
+                if (!prepareMic()) throw CallFailure(CallIssue.AUDIO)
+                if (consent != null) device.observeScreenContext(true)
                 val trace: (String) -> Unit = { Log.d(TAG, it) }
-                runCloudConnections(workspace, apiKey, functions, phoneTools, sessionId, consent, trace)
+                runCloudConnections(provider, { routes.request(route, callRequest) }, phoneTools, sessionId, consent, trace)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 val issue = (e as? CallFailure)?.issue ?: CallIssue.NETWORK
                 Log.w(TAG, "cloud=failed issue=$issue")
                 cloudProblemState.value = when (issue) {
-                    CallIssue.AUTH -> "百炼鉴权失败，请检查 Key 和实时模型权限。"
+                    CallIssue.AUTH -> "请检查网关访问码、空间 ID、临时密钥和实时模型权限。"
                     CallIssue.PROTOCOL -> "实时服务协议或模型配置不匹配。"
                     CallIssue.TIMEOUT -> "连接超时，自动恢复次数已用完。"
                     CallIssue.NETWORK -> "实时连接中断，自动恢复次数已用完；工具和旧音频没有重放。"
@@ -156,107 +153,64 @@ class LiveHost(
                     CallIssue.AUDIO -> "音频设备不可用，请检查权限和设备占用。"
                 }
             } finally {
+                sharing = false
                 consent?.revoke()
                 device.observeScreenContext(false)
-                confirmationWait?.second?.complete(ConfirmationDecision.DENIED)
-                confirmationWait = null
-                confirmationState.value = null
+                approvals.deny()
                 phaseState.value = null
                 cloudJob = null
                 releaseMic()
                 Log.i(TAG, "cloud=closed")
             }
         }
-        if (consent != null) device.observeScreenContext(true)
-        Log.i(TAG, "cloud=starting screenShare=$shareScreen phoneTools=${phoneTools.all.size}")
+        cloudJob = job
+        job.start()
+        Log.i(TAG, "cloud=starting provider=${provider.id} screenShare=$shareScreen phoneTools=${phoneTools.all.size}")
         return true
     }
 
-    private suspend fun runCloudConnections(
-        workspace: String,
-        apiKey: String,
-        functions: List<RealtimeFunction>,
+    internal suspend fun runCloudConnections(
+        provider: RealtimeCallProvider,
+        request: suspend () -> RealtimeCallRequest,
         phoneTools: ToolRegistry,
         sessionId: String,
         consent: ScreenShareConsent?,
         trace: (String) -> Unit,
     ) {
-        val retry = ReconnectPolicy()
-        val sharedRevision = AtomicLong(-1)
         val dispatch = ToolDispatchGate(
             screenRevision = { device.screenContextChanges?.value ?: -1 },
             executor = RealtimeToolExecutor { tool ->
                 val call = CallEvent.ToolCall(tool.id, "", tool.name, tool.payload)
-                executePhoneTool(call, phoneTools, sessionId, consent, trace)
+                executePhoneTool(call, phoneTools, sessionId, consent, tool.screenRevision, trace)
             },
             allowedTools = phoneTools.all.mapTo(linkedSetOf()) { it.spec.name },
             trace = trace,
         )
-        while (currentCoroutineContext().isActive) {
-            val transport = QwenCall(workspace, apiKey, functions)
-            var screenJob: Job? = null
-            try {
-                transport.setScreenContextDeliveredListener(sharedRevision::set)
-                if (consent != null) screenJob = scope.launch(Dispatchers.IO) {
-                    streamScreenContext(transport, consent, trace)
-                }
-                withContext(Dispatchers.IO) {
-                    DuplexCall(
-                        transport = transport,
-                        createAudio = { AndroidDuplexAudio.open(this, trace) },
-                        trace = trace,
-                        executeTool = { call ->
-                            val result = dispatch.dispatch(RealtimeToolRequest(
-                                id = call.callId,
-                                screenRevision = sharedRevision.get(),
-                                name = call.name,
-                                payload = call.arguments,
-                            ))
-                            when (result.status) {
-                                ToolDispatchStatus.EXECUTED -> result.detail
-                                ToolDispatchStatus.EXECUTED_SCREEN_CHANGED -> "Action may have completed, but the screen changed during verification. Read the current screen; do not repeat automatically."
-                                ToolDispatchStatus.DUPLICATE -> "Duplicate call id; action was not repeated."
-                                ToolDispatchStatus.STALE_SCREEN -> "Screen changed since the latest shared context. Read current screen; do not retry this action."
-                                ToolDispatchStatus.CANCELLED -> "Action was interrupted; its outcome may be uncertain. Read current screen before continuing."
-                                ToolDispatchStatus.REJECTED -> "Tool rejected or failed safely. Do not retry automatically."
-                            }
-                        },
-                    ).run { phaseState.value = it }
-                }
-                return
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: CallFailure) {
-                if (e.issue != CallIssue.NETWORK && e.issue != CallIssue.TIMEOUT) throw e
-                val wait = retry.nextDelayMs() ?: throw e
-                phaseState.value = CallPhase.CONNECTING
-                trace("reconnect=scheduled attempt=${retry.attemptCount} delayMs=$wait replay=false")
-                screenJob?.cancelAndJoin()
-                delay(wait)
-            } finally {
-                screenJob?.cancel()
-                transport.close()
-            }
+        withContext(Dispatchers.IO) {
+            CloudConnections(
+                provider = provider,
+                request = request,
+                audio = { AndroidDuplexAudio.open(CoroutineScope(currentCoroutineContext()), trace) },
+                screen = consent?.let { grant -> { session -> streamScreenContext(session, grant, trace) } },
+                dispatch = dispatch,
+                log = trace,
+            ).run { phaseState.value = it }
         }
     }
 
     fun endCloudCall() {
         cloudJob?.cancel()
-        confirmationWait?.second?.complete(ConfirmationDecision.DENIED)
+        approvals.deny()
     }
 
-    fun resolveCloudConfirmation(id: String, approved: Boolean) {
-        val waiting = confirmationWait ?: return
-        if (waiting.first != id) return
-        confirmationState.value = null
-        waiting.second.complete(if (approved) ConfirmationDecision.APPROVED else ConfirmationDecision.DENIED)
-    }
+    fun resolveCloudConfirmation(id: String, approved: Boolean) = approvals.resolve(id, approved)
 
     private suspend fun executePhoneTool(
         request: CallEvent.ToolCall,
         phoneTools: ToolRegistry,
         sessionId: String,
         consent: ScreenShareConsent?,
+        expectedRevision: Long,
         trace: (String) -> Unit,
     ): String {
         val tool = phoneTools[request.name] ?: return "Tool is not allowed. Do not retry."
@@ -265,10 +219,14 @@ class LiveHost(
         val context = object : ToolContext {
             override val sessionId = sessionId
             override val botId = sessionId
-            override val confirmations = ConfirmationGate { askCloudConfirmation(it) }
+            override val confirmations = ConfirmationGate {
+                trace("confirmation=required kind=${it.kind}")
+                approvals.ask(it).also { decision -> trace("confirmation=resolved decision=$decision") }
+            }
             override suspend fun screen() = SharedScreenController(
                 delegate = screens.create(DisplayTarget.Main),
                 consent = checkNotNull(consent),
+                expectedRevision = expectedRevision,
             )
         }
         val lease = arbiter.acquire(DisplayTarget.Main, sessionId)
@@ -284,6 +242,7 @@ class LiveHost(
     private inner class SharedScreenController(
         private val delegate: com.konglong.kbot.core.screen.ScreenController,
         private val consent: ScreenShareConsent,
+        private val expectedRevision: Long,
     ) : ScreenController {
         override val target = delegate.target
         private var lastRevision = -1L
@@ -293,7 +252,9 @@ class LiveHost(
         override suspend fun read(): ScreenSnapshot {
             check(consent.permitsCapture()) { "屏幕共享已停止" }
             val revision = device.screenContextChanges?.value ?: error("无障碍观察已断开")
-            val safe = projector.sanitizeForTools(delegate.read(), consent)
+            val raw = delegate.read()
+            check(device.canShareWindow(raw.packageName) && projector.allowsVisualFrame(raw, consent))
+            val safe = projector.sanitizeForTools(raw, consent)
                 ?: error("当前页面无法安全共享，手机工具已拒绝读取")
             check(device.screenContextChanges?.value == revision) { "读取期间屏幕已变化，请重新读取" }
             lastRevision = revision
@@ -302,10 +263,14 @@ class LiveHost(
         }
 
         override suspend fun perform(action: ScreenAction): ActionOutcome {
+            // Navigation tools may have used their cached snapshot; always bind them to this call's current window.
+            if (lastSnapshot == null) read()
             val revision = device.screenContextChanges?.value ?: return ActionOutcome(false, "屏幕观察已断开")
-            if (!consent.permitsCapture() || revision != lastRevision || lastSnapshot == null) {
+            if (!consent.permitsCapture() || revision != expectedRevision || revision != lastRevision ||
+                !device.canShareWindow(lastSnapshot?.packageName)) {
                 return ActionOutcome(false, "屏幕版本已变化，请先重新读取")
             }
+            currentCoroutineContext().ensureActive()
             return delegate.perform(action)
         }
 
@@ -317,69 +282,44 @@ class LiveHost(
         }
     }
 
-    private suspend fun askCloudConfirmation(request: ConfirmationRequest): ConfirmationDecision {
-        val deferred = CompletableDeferred<ConfirmationDecision>()
-        confirmationWait = request.id to deferred
-        confirmationState.value = request
-        Log.i(TAG, "confirmation=required kind=${request.kind}")
-        return try { withTimeoutOrNull(CONFIRM_TIMEOUT_MS) { deferred.await() } ?: ConfirmationDecision.DENIED }
-        finally {
-            if (confirmationWait?.first == request.id) confirmationWait = null
-            if (confirmationState.value?.id == request.id) confirmationState.value = null
-        }
-    }
-
     private suspend fun streamScreenContext(
-        transport: CallTransport,
+        transport: RealtimeCallSession,
         consent: ScreenShareConsent,
         trace: (String) -> Unit,
     ) {
-        val changes = device.screenContextChanges ?: return
+        val changes = device.screenContextChanges ?: throw CallFailure(CallIssue.PROTOCOL)
         val projector = ScreenContextProjector()
         val limiter = VisualFrameGate()
         val observer = device.createScreenContextReader()
-        var previousDigest: String? = null
         var lastCaptureAt = 0L
-        changes.onStart { emit(changes.value) }.collectLatest { revision ->
+        changes.collectLatest { revision ->
+            transport.invalidateScreen()
+            if (device.screenContextChanges !== changes) throw CallFailure(CallIssue.PROTOCOL)
             delay(SCREEN_DEBOUNCE_MS)
-            if (!consent.permitsCapture()) return@collectLatest
+            fun current() = consent.permitsCapture() && device.screenContextChanges === changes && changes.value == revision
+            if (!current()) return@collectLatest
             try {
                 val snapshot = observer.read(DisplayTarget.Main)
-                val screen = screens.create(DisplayTarget.Main)
                 val frame = projector.project(revision, snapshot, consent)
-                if (frame == null || frame.packageName == app.packageName) {
+                if (!current() || frame == null || !device.canShareWindow(frame.packageName) ||
+                    !projector.allowsVisualFrame(snapshot, consent)) {
                     trace("screen=blocked revision=$revision")
                     return@collectLatest
                 }
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastCaptureAt < SCREEN_MIN_INTERVAL_MS) {
-                    if (frame.digest != previousDigest) {
-                        transport.sendScreenContext(frame.revision, "app=${frame.packageName} revision=${frame.revision}\n${frame.content}")
-                        previousDigest = frame.digest
-                    }
-                    return@collectLatest
-                }
-                if (!projector.allowsVisualFrame(snapshot, consent)) {
-                    trace("screen=frame_blocked reason=sensitive_or_editable revision=$revision")
-                    return@collectLatest
-                }
-                val shot = screen.screenshot() ?: return@collectLatest
-                if (device.screenContextChanges?.value != revision) {
-                    trace("screen=frame_dropped reason=stale revision=$revision")
-                    return@collectLatest
-                }
-                if (shot.mediaType != "image/jpeg") return@collectLatest
-                if (frame.digest != previousDigest) {
-                    transport.sendScreenContext(frame.revision, "app=${frame.packageName} revision=${frame.revision}\n${frame.content}")
-                    previousDigest = frame.digest
-                    trace("screen=context revision=$revision chars=${frame.content.length}")
-                }
-                if (limiter.accept(shot.bytes, now)) {
+                // Same visible labels can still correspond to different Android nodes. Always bind the new revision.
+                transport.sendScreenContext(revision, "app=${frame.packageName} revision=$revision\n${frame.content}")
+                trace("screen=context revision=$revision chars=${frame.content.length}")
+                delay((lastCaptureAt + SCREEN_MIN_INTERVAL_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                if (!current()) return@collectLatest
+                lastCaptureAt = SystemClock.elapsedRealtime()
+                val shot = screens.create(DisplayTarget.Main).screenshot() ?: return@collectLatest
+                if (current() && device.canShareWindow(frame.packageName) && shot.mediaType == "image/jpeg" && limiter.accept(shot.bytes, lastCaptureAt)) {
                     transport.sendVisualFrame(shot.bytes)
-                    lastCaptureAt = now
                     trace("screen=frame revision=$revision bytes=${shot.bytes.size}")
                 }
             } catch (e: CancellationException) {
+                throw e
+            } catch (e: CallFailure) {
                 throw e
             } catch (e: Exception) {
                 trace("screen=unavailable type=${e.javaClass.simpleName}")
@@ -390,7 +330,7 @@ class LiveHost(
         pending?.complete(false)
         current?.cancel()
         cloudJob?.cancel()
-        confirmationWait?.second?.complete(ConfirmationDecision.DENIED)
+        approvals.deny()
         releaseMic()
     }
 
@@ -479,7 +419,6 @@ class LiveHost(
         const val SESSION_MS = 5 * 60_000L
         const val SCREEN_DEBOUNCE_MS = 350L
         const val SCREEN_MIN_INTERVAL_MS = 1_000L
-        const val CONFIRM_TIMEOUT_MS = 45_000L
         const val RAW_SCREENSHOT_TOOL = "take_screenshot"
         const val MAX_TOOL_SCREENSHOT_BYTES = 190 * 1024
     }
