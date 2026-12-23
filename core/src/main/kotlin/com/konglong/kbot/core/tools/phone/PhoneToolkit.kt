@@ -32,6 +32,8 @@ import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
 private const val OWN_APP_NAME = "kbot"
+private const val PAGE_CHANGED =
+    "确认期间页面内容变了（或者 kbot、通知栏还挡在前面），没有执行。请重新读屏，把现在的情况告诉用户。"
 private const val SELF_APP_REFUSED = "不能打开 kbot 自己。kbot 的设置和其他对话只能由用户亲手操作。"
 private const val SELF_SCREEN_REFUSED = "当前屏幕是 kbot 自己的界面，不能在这里点击或输入。kbot 的设置和其他对话只能由用户亲手操作；需要的话先回桌面或打开别的应用。"
 
@@ -239,6 +241,8 @@ internal class PhoneToolkit(
         val what = describe(before)
 
         val sensitivity = classifier.classify(action, before)
+        // 执行时认的是哪一屏；问过用户之后要换成批准后重新读到的那一屏
+        var judged = before
         if (sensitivity != null) {
             val decision = ctx.confirmations.ask(
                 ConfirmationRequest(UUID.randomUUID().toString(), ctx.sessionId, sensitivity.kind, sensitivity.summary),
@@ -247,12 +251,15 @@ internal class PhoneToolkit(
                 return ToolResult.error("用户拒绝了这次操作（${sensitivity.summary}）。不要再试同一个操作，向用户说明情况或换个办法。")
             }
             // 金额、收款人变了而要点的按钮没变，执行器只看按钮是发现不了的
-            if (screen is ModelAwareScreenController && !screen.pageUnchanged()) {
-                return ToolResult.error("确认期间页面内容变了，没有执行。请重新读屏，把现在的情况告诉用户。")
+            if (screen is ModelAwareScreenController) {
+                if (!screen.pageUnchanged()) return ToolResult.error(PAGE_CHANGED)
+            } else if (before != null) {
+                judged = sameAfterApproval(screen, action, before) ?: return ToolResult.error(PAGE_CHANGED)
+                remember(ctx.sessionId, judged)
             }
         }
 
-        val outcome = perform(screen, action, before)
+        val outcome = perform(screen, action, judged)
         if (!outcome.ok) return ToolResult.error("$what 失败：${outcome.message.ifBlank { "执行器没有给出原因" }}")
 
         if (action is ScreenAction.LaunchApp) delay(config.launchExtraMillis)
@@ -274,6 +281,25 @@ internal class PhoneToolkit(
                 append("\n\n当前屏幕：\n").append(after.modelText)
             },
         )
+    }
+
+    /**
+     * 用户点同意后再读屏，和提问时同一页、要点的控件没变才返回这一屏。
+     * 刚点完时通知栏可能还没收起来，或者用户正从 kbot 切回去，所以多看几次。
+     */
+    private suspend fun sameAfterApproval(screen: ScreenController, action: ScreenAction, asked: ScreenSnapshot): ScreenSnapshot? {
+        repeat(config.approvedReads) { attempt ->
+            if (attempt > 0) delay(config.stableMillis)
+            val now = try {
+                screen.read()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (now != null && !TargetCheck.changed(action, asked, now) && TargetCheck.content(asked) == TargetCheck.content(now)) return now
+        }
+        return null
     }
 
     private fun isOwnApp(nameOrPackage: String): Boolean {

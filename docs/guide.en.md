@@ -37,6 +37,8 @@ Settings → Phone-control permissions:
 
 Only bots with "Operate phone" turned on in their character card will touch the phone.
 
+Payments, sending messages, deleting and the like ask you first. After you approve, kbot looks at the screen again and does nothing if the page changed. When a bot is working on the main screen, stay in the target app and approve from the floating ball or the notification. Pages with carousels or live updates may keep failing this check; do those steps yourself.
+
 ## 3. Background virtual screen (optional)
 
 Lets a bot work on an invisible screen instead of yours. It needs shell access through the built-in Wireless debugging; pair once:

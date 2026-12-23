@@ -48,7 +48,8 @@ internal class SharedScreen(
                 val safe = projector.sanitizeForTools(raw, consent)
                     ?: error("当前页面可能有密码、付款或账户信息，不能共享。请让用户自己操作")
                 if (surface.canOperate(raw.packageName)) {
-                    lastPage = fingerprint(raw)
+                    // 用过滤前的原文比对，打过码的手机号、账号换了也看得出来；只留在本机
+                    lastPage = TargetCheck.content(raw)
                     return safe.also { last = it }
                 }
             }
@@ -85,16 +86,6 @@ internal class SharedScreen(
         return lastPage == was
     }
 
-    /**
-     * 整页的内容指纹，只留在本机。用过滤前的原文比对，打过码的手机号、账号换了也看得出来。
-     * 倒计时和时钟一直在跳，不算变化。
-     */
-    private fun fingerprint(page: ScreenSnapshot): List<Any?> = listOf<Any?>(page.packageName) + page.nodes.map {
-        listOf(it.className, steady(it.text), steady(it.contentDescription), it.checked, it.selected)
-    }
-
-    private fun steady(text: String?) = text?.replace(TICKING, "#")
-
     /** 画面由 [ScreenStream] 统一检查后发送，工具不能直接截屏。 */
     override suspend fun screenshot(): Screenshot? = null
 
@@ -106,7 +97,5 @@ internal class SharedScreen(
     private companion object {
         const val READ_ATTEMPTS = 3
         const val READ_RETRY_MS = 300L
-        /** 「14:59」「1:02:03」「59 秒」「00时14分59秒」「30s」这类。金额不会写成这样。 */
-        val TICKING = Regex("\\d{1,2}(?::\\d{2}){1,2}|(?:\\d+\\s*[时分]\\s*)*\\d+\\s*秒|\\d+\\s*s(?![A-Za-z])")
     }
 }

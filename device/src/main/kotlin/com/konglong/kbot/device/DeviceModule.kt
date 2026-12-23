@@ -1,13 +1,16 @@
 package com.konglong.kbot.device
 
+import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.Rect
+import android.os.Build
 import android.os.SystemClock
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityWindowInfo
 import com.konglong.kbot.core.event.EventBus
+import com.konglong.kbot.core.event.KbotEvent
 import com.konglong.kbot.core.screen.ScreenActuator
 import com.konglong.kbot.core.screen.ScreenCapturer
 import com.konglong.kbot.core.screen.ScreenReader
@@ -146,7 +149,15 @@ class DeviceModule(
         if (started) return
         started = true
         DeviceHub.stopSession = stopSession
-        scope.launch { events.events.collect { tracker.onEvent(it) } }
+        scope.launch {
+            events.events.collect {
+                tracker.onEvent(it)
+                // 从通知上点同意时通知栏还开着，盖住了要操作的应用，批准后的复核过不了
+                if (it is KbotEvent.ConfirmationResolved && it.approved && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    DeviceHub.service.value?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+                }
+            }
+        }
         scope.launch {
             var wasRunning = false
             tracker.statuses.collect { list ->

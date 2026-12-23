@@ -337,4 +337,53 @@ class PhoneToolsTest {
             screen.actions,
         )
     }
+
+    // ---- 批准之后再读一次屏 ----
+
+    private fun checkout(vararg details: String) = snapshotOf(
+        button(1, "立即支付"),
+        *details.mapIndexed { i, text -> uiNode(i + 2, text) }.toTypedArray(),
+    )
+
+    private suspend fun approvePayment(vararg reads: ScreenSnapshot): Pair<ToolResult, FakeScreen> {
+        val screen = FakeScreen(reads = reads.toMutableList())
+        val ctx = FakeContext(screen, ConfirmationDecision.APPROVED)
+        val r = tools(DefaultSensitivityClassifier()).getValue("tap").run(ctx, json { put("node_id", 1) })
+        assertEquals(1, ctx.asked.size)
+        return r to screen
+    }
+
+    @Test
+    fun `等确认时金额变了而按钮没变，批准也不执行`() = runTest {
+        val (r, screen) = approvePayment(checkout("应付 ¥10.00"), checkout("应付 ¥1000.00"))
+        assertTrue(r.isError)
+        assertTrue("没有执行" in text(r))
+        assertTrue(screen.actions.isEmpty())
+    }
+
+    @Test
+    fun `刚点完同意时通知栏还盖着，收起来后照常执行`() = runTest {
+        val asked = checkout("应付 ¥10.00")
+        val covered = snapshotOf(uiNode(0, "通知"), button(1, "清除全部"), uiNode(2, "应付 ¥10.00"))
+        val (r, screen) = approvePayment(asked, covered, covered, asked)
+        assertFalse(r.isError, text(r))
+        assertEquals(listOf<ScreenAction>(ScreenAction.TapNode(1)), screen.actions)
+    }
+
+    @Test
+    fun `只是倒计时在跳，批准后照常执行`() = runTest {
+        val (r, screen) = approvePayment(checkout("应付 ¥10.00", "剩余 14:59"), checkout("应付 ¥10.00", "剩余 14:41"))
+        assertFalse(r.isError, text(r))
+        assertEquals(1, screen.actions.size)
+    }
+
+    @Test
+    fun `虚拟屏上按批准后的最新位置点`() = runTest {
+        val virtual = DisplayTarget.Virtual(7)
+        fun page(amount: String) = snapshotOf(button(1, "立即支付"), uiNode(2, amount), target = virtual)
+        val screen = FakeScreen(virtual, mutableListOf(page("应付 ¥10.00"), page("应付 ¥1000.00")))
+        val r = tools(DefaultSensitivityClassifier()).getValue("tap").run(FakeContext(screen), json { put("node_id", 1) })
+        assertTrue(r.isError)
+        assertTrue(screen.actions.isEmpty())
+    }
 }

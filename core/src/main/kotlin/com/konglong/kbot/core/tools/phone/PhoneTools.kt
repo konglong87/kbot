@@ -24,6 +24,8 @@ internal data class PhoneToolConfig(
     val stableMillis: Long = 400,
     /** 最多再多读几次。 */
     val extraReads: Int = 2,
+    /** 用户点同意后最多读几次屏，等通知栏收起或用户切回目标应用。 */
+    val approvedReads: Int = 10,
     /** 打开应用比别的动作慢，额外多等一会儿再读屏。 */
     val launchExtraMillis: Long = 800,
     /** 虚拟屏上输入文字：先点输入框，等一下再输入。 */

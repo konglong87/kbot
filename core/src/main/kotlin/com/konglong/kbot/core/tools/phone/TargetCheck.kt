@@ -24,6 +24,16 @@ object TargetCheck {
         }
     }
 
+    /** 整页的内容：每个控件的文字和勾选状态。倒计时和时钟一直在跳，不算变化。用在用户确认之后。 */
+    fun content(page: ScreenSnapshot): List<Any?> = listOf<Any?>(page.packageName) + page.nodes.map {
+        listOf(it.className, steady(it.text), steady(it.contentDescription), it.checked, it.selected)
+    }
+
+    private fun steady(text: String?) = text?.replace(TICKING, "#")
+
+    /** 「14:59」「1:02:03」「59 秒」「00时14分59秒」「30s」这类。金额不会写成这样。 */
+    private val TICKING = Regex("\\d{1,2}(?::\\d{2}){1,2}|(?:\\d+\\s*[时分]\\s*)*\\d+\\s*秒|\\d+\\s*s(?![A-Za-z])")
+
     private fun differs(a: UiNode?, b: UiNode?) = if (a == null || b == null) a !== b else !sameControl(a, b)
 
     private fun focusedInput(s: ScreenSnapshot) = s.nodes.firstOrNull { it.editable && it.focused }
