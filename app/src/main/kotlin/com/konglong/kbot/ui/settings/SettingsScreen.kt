@@ -176,19 +176,6 @@ private fun ProviderCard(ui: ProviderUi, onSave: (baseUrl: String, model: String
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedButton(onClick = {
-                    val preset = ModelPresets.GPT_56_SOL
-                    baseUrl = preset.baseUrl
-                    model = preset.model
-                    error = null
-                }) {
-                    Text(stringResource(R.string.settings_gpt56_sol_preset))
-                }
-                Text(
-                    stringResource(R.string.settings_gpt56_sol_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedButton(onClick = {
                     val preset = ModelPresets.OPENROUTER_FREE
                     baseUrl = preset.baseUrl
                     model = preset.model

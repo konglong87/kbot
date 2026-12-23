@@ -7,8 +7,6 @@
     <string name="settings_anthropic_title">Claude</string>
     <string name="settings_openai_title">OpenAI 兼容接口</string>
     <string name="settings_openai_hint">填任何兼容 OpenAI 接口的服务地址，例如自己部署的网关。</string>
-    <string name="settings_gpt56_sol_preset">使用 gpt-5.6-sol</string>
-    <string name="settings_gpt56_sol_note">已验证支持流式文本和手机工具调用；需要自己的 API Key。</string>
     <string name="settings_openrouter_free_preset">填入免费试用配置</string>
     <string name="settings_openrouter_free_note">动态免费模型，可能限流；不保证实时语音能力。</string>
     <string name="settings_api_key">API Key</string>
