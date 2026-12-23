@@ -246,6 +246,10 @@ internal class PhoneToolkit(
             if (decision == ConfirmationDecision.DENIED) {
                 return ToolResult.error("用户拒绝了这次操作（${sensitivity.summary}）。不要再试同一个操作，向用户说明情况或换个办法。")
             }
+            // 金额、收款人变了而要点的按钮没变，执行器只看按钮是发现不了的
+            if (screen is ModelAwareScreenController && !screen.pageUnchanged()) {
+                return ToolResult.error("确认期间页面内容变了，没有执行。请重新读屏，把现在的情况告诉用户。")
+            }
         }
 
         val outcome = perform(screen, action, before)

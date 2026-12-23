@@ -98,6 +98,40 @@ class SharedScreenTest {
         assertTrue(done.isEmpty())
     }
 
+    private fun label(id: Int, text: String) =
+        UiNode(id, null, "TextView", text = text, bounds = Bounds(0, id * 100, 400, id * 100 + 80))
+    private fun checkout(vararg details: String) = page("com.example.shop",
+        *details.mapIndexed { i, text -> label(10 + i, text) }.toTypedArray(), button(2, "立即支付"))
+
+    @Test fun `等确认时金额变了而按钮没变，批准也不执行`() = runTest {
+        foreground = checkout("应付 ¥10.00")
+        call("read_screen")
+        decision = { foreground = checkout("应付 ¥1000.00"); ConfirmationDecision.APPROVED }
+        val result = call("tap", delete)
+        assertTrue(result.isError)
+        assertTrue("页面内容变了" in text(result))
+        assertTrue(done.isEmpty())
+    }
+
+    @Test fun `发给模型时打过码的收款号码换了，也算页面变了`() = runTest {
+        foreground = checkout("收款人 13800001111")
+        assertFalse("13800001111" in text(call("read_screen")))
+        decision = { foreground = checkout("收款人 13900002222"); ConfirmationDecision.APPROVED }
+        assertTrue(call("tap", delete).isError)
+        assertTrue(done.isEmpty())
+    }
+
+    @Test fun `只是倒计时和时钟在跳，批准后照常执行`() = runTest {
+        foreground = checkout("应付 ¥10.00", "剩余 14:59", "00时14分59秒后关闭")
+        call("read_screen")
+        decision = {
+            foreground = checkout("应付 ¥10.00", "剩余 14:12", "00时13分05秒后关闭")
+            ConfirmationDecision.APPROVED
+        }
+        assertFalse(call("tap", delete).isError)
+        assertEquals<List<ScreenAction>>(listOf(ScreenAction.TapNode(2)), done)
+    }
+
     @Test fun `控件在模型看过之后变了就拒绝，盲目重试也不行，重新读屏后才可以`() = runTest {
         call("read_screen")
         foreground = page("com.example.album", button(1, "上传全部照片"))

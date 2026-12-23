@@ -111,6 +111,8 @@ interface ScreenController {
  */
 interface ModelAwareScreenController : ScreenController {
     val seen: ScreenSnapshot?
+    /** 重新读屏，整页内容和最近一次 [read] 时是否一样。用在用户确认之后：用户同意的是当时那一页上的事。 */
+    suspend fun pageUnchanged(): Boolean
 }
 
 /** 只有具备明确后置条件的控制器可替代通用稳定等待，失败返回 null，不能补发点击。 */
