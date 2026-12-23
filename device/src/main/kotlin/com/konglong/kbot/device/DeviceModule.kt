@@ -1,8 +1,12 @@
 package com.konglong.kbot.device
 
 import android.app.KeyguardManager
-import android.view.accessibility.AccessibilityWindowInfo
 import android.content.Context
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityWindowInfo
 import com.konglong.kbot.core.event.EventBus
 import com.konglong.kbot.core.screen.ScreenActuator
 import com.konglong.kbot.core.screen.ScreenCapturer
@@ -12,10 +16,12 @@ import com.konglong.kbot.core.tools.phone.DefaultSensitivityClassifier
 import com.konglong.kbot.device.access.AccessibilityActuator
 import com.konglong.kbot.device.access.AccessibilityCapturer
 import com.konglong.kbot.device.access.AccessibilityScreenReader
+import com.konglong.kbot.device.access.FrameGuard
 import com.konglong.kbot.device.access.NodeStore
 import com.konglong.kbot.device.bubble.BubbleBridge
 import com.konglong.kbot.device.bubble.BubbleHub
 import com.konglong.kbot.device.bubble.BubbleSettings
+import com.konglong.kbot.device.overlay.ConfirmCard
 import com.konglong.kbot.device.overlay.SessionStatusTracker
 import com.konglong.kbot.device.service.RunningSessionsService
 import kotlinx.coroutines.CoroutineScope
@@ -55,17 +61,53 @@ class DeviceModule(
     val sensitivityClassifier: SensitivityClassifier = DefaultSensitivityClassifier()
 
     val screenContextChanges get() = DeviceHub.service.value?.screenContextChanges
+    fun screenLocked(): Boolean = appContext.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
     /** Cloud sharing needs one focused application, not a merged tree from a modal and its background. */
     fun canShareWindow(pkg: String?): Boolean {
-        if (pkg.isNullOrBlank() || pkg == appContext.packageName || pkg in BLOCKED_SURFACES ||
-            appContext.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
+        if (pkg.isNullOrBlank() || pkg == appContext.packageName || pkg in BLOCKED_SURFACES || screenLocked()) return false
         val windows = DeviceHub.service.value?.windows ?: return false
         val focused = windows.singleOrNull { it.isFocused } ?: return false
         if (focused.type != AccessibilityWindowInfo.TYPE_APPLICATION || focused.root?.packageName?.toString() != pkg) return false
-        return windows.none { window ->
-            window.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD ||
-                (window.type == AccessibilityWindowInfo.TYPE_APPLICATION && window.id != focused.id)
-        }
+        return windows.none { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.id != focused.id }
+    }
+
+    /** 整屏画面能不能发：除了应用本身，屏幕上不能盖着通知、输入法或别的悬浮内容。 */
+    fun canShareFrame(pkg: String?): Boolean {
+        val service = DeviceHub.service.value ?: return false
+        if (!canShareWindow(pkg) || !FrameGuard.quiet(service.lastNotificationAt, SystemClock.elapsedRealtime())) return false
+        val metrics = service.getSystemService(WindowManager::class.java).maximumWindowMetrics
+        val bars = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        val density = service.resources.displayMetrics.density
+        val slack = (BAR_SLACK_DP * density).toInt()
+        val area = Rect()
+        return FrameGuard.clear(
+            service.windows.map { w ->
+                w.getBoundsInScreen(area)
+                FrameGuard.Win(w.frameKind(), area.left, area.top, area.right, area.bottom)
+            },
+            metrics.bounds.width(), metrics.bounds.height(),
+            FrameGuard.Bars(bars.left + slack, bars.top + slack, bars.right + slack, bars.bottom + slack),
+            (BALL_LIMIT_DP * density).toInt(),
+        )
+    }
+
+    private fun AccessibilityWindowInfo.frameKind() = when (type) {
+        AccessibilityWindowInfo.TYPE_APPLICATION -> FrameGuard.Kind.APPLICATION
+        AccessibilityWindowInfo.TYPE_INPUT_METHOD -> FrameGuard.Kind.KEYBOARD
+        AccessibilityWindowInfo.TYPE_SYSTEM -> FrameGuard.Kind.SYSTEM
+        AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> FrameGuard.Kind.OVERLAY
+        else -> FrameGuard.Kind.OTHER
+    }
+
+    /**
+     * 在当前应用上面弹一张确认卡片，用户不用切回 kbot，要操作的页面就不会变。要在主线程调用。
+     * 无障碍服务没连上或屏幕锁着时返回 null。[decide] 最多回调一次。
+     */
+    fun showConfirmCard(summary: String, decide: (Boolean) -> Unit): AutoCloseable? {
+        val service = DeviceHub.service.value ?: return null
+        if (screenLocked()) return null
+        return ConfirmCard(service, summary, decide)
     }
 
     /** A separate NodeStore prevents passive screen observation from invalidating action-tool node IDs. */
@@ -118,5 +160,7 @@ class DeviceModule(
     }
 }
 
+private const val BAR_SLACK_DP = 6
+private const val BALL_LIMIT_DP = 72
 private val BLOCKED_SURFACES = setOf("android", "com.android.systemui", "com.android.permissioncontroller",
     "com.google.android.permissioncontroller", "com.android.packageinstaller", "com.google.android.packageinstaller")

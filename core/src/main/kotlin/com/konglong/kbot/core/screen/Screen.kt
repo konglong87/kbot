@@ -105,6 +105,14 @@ interface ScreenController {
     suspend fun screenshot(): Screenshot?
 }
 
+/**
+ * 模型不只靠工具读屏的场景（实时通话会主动推屏幕摘要）：由控制器说明模型最近一次真正看到的是哪一屏。
+ * 工具拿它和执行前的最新一屏比对，[seen] 为空表示模型还没看过屏幕，不能凭空操作控件。
+ */
+interface ModelAwareScreenController : ScreenController {
+    val seen: ScreenSnapshot?
+}
+
 /** 只有具备明确后置条件的控制器可替代通用稳定等待，失败返回 null，不能补发点击。 */
 interface VerifiedScreenController : ScreenController {
     suspend fun awaitVerifiedScreen(): ScreenSnapshot?

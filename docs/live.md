@@ -86,17 +86,17 @@ Android 14 模拟器验证了语音选项、授权、失败提示与手动恢复
 
 `ScreenContextProjector` 将无障碍节点投影成有界 UI 文本：不传 `modelText`、截图或编辑框值；对含已知支付、身份、认证、密码线索的界面 fail-closed，并对邮箱、手机号和 6 位数字做遮罩。屏幕共享同意是当前进程内一次性对象，可显式撤销。敏感线索检测不是完备的个人数据识别，不能代替系统级敏感窗口保护；该投影已接入可选屏幕共享通话路径，但目前只用 Mock 协议验证，尚未由真实云端模型验收视觉理解。
 
-`ToolDispatchGate` 已接入可选屏幕共享通话，为模型工具调用执行名字 allowlist、调用 ID 去重和屏幕 revision 检查。执行器必须继续用最新无障碍节点复核目标；版本在执行中变化时结果明确标成 `EXECUTED_SCREEN_CHANGED`，表示操作可能已发生而非回滚。取消活跃工具仍由会话持有的协程 Job 完成，不能把已派发的 Android 操作伪装为撤销。
+`ToolDispatchGate` 已接入可选屏幕共享通话，为模型工具调用执行名字 allowlist 和调用 ID 去重。页面有没有过期由 `SharedScreen` 判断：拿模型最近看到的那一屏（`SeenScreen`）和最新一屏比对要操作的控件，时钟、动画等无关变化不算；用户确认之后、动手之前再比对一次。取消活跃工具仍由会话持有的协程 Job 完成，不能把已派发的 Android 操作伪装为撤销。
 
 `ReconnectPolicy` 为当前 Qwen WSS 通话执行有上限的网络/超时恢复，不重放音频或工具调用。P3 屏幕共享、P4 手机工具安全门和 P5 WSS 有界重连均已接入客户端路径，并有本地自动化覆盖；不代表真实百炼联调或真机端到端验收。
 
 ## Realtime Agent P3/P4/P5 验证范围（无真实云端 API）
 
-- P3 屏幕共享是一次通话内显式开启的能力。开启后订阅无障碍变化，350 ms 合并后读取；独立 `NodeStore` 避免观察器覆盖手机工具正在使用的控件 ID。UI 摘要按屏幕版本替换，JPEG 最多约 1 帧/秒、原始字节上限 190 KiB。WSS 的最新 JPEG 和 UI 摘要暂存到下一次语音轮次；WebRTC 在就绪后直接发送合规的屏幕帧，UI 摘要仍在说话时发送，挂断/重连时丢弃；服务端按音频 VAD 提交轮次。锁屏、无单一聚焦应用窗口、输入法遮挡、系统权限窗口、已知账户/支付/认证线索、含可编辑字段或可检测个人号码的页面不发送视觉帧。UI 过滤是启发式，不是通用 DLP；未被识别的敏感内容仍可能进入已授权的屏幕共享。关闭共享则既不发 UI/图像，也不向模型暴露任何手机工具。
-- P4 仅在显式共享屏幕时开放现有 `PhoneTools`。参数先解析、按 allowlist 派发、以“模型最近收到的 screen revision”对比当前 revision，再经过原有最新 UI Tree、节点 ID、目标包、敏感分类和确认门。支付/发送/删除等需用户在 KBot 安全确认框逐次批准；未响应 45 秒按拒绝。用户插话会取消模型回答和尚未完成的工具协程；已进入 Android 系统的无障碍手势不承诺可撤销，结果不确定时要求先重新读屏，绝不自动重试。
+- P3 屏幕共享是一次通话内显式开启的能力。开启后订阅无障碍变化，350 ms 合并后读取；独立 `NodeStore` 避免观察器覆盖手机工具正在使用的控件 ID。页面持续变化时摘要也会按节奏更新，内容没变不重发；JPEG 最多约 1 帧/秒、原始字节上限 190 KiB。WSS 的最新 JPEG 和 UI 摘要暂存到下一次语音轮次；WebRTC 在就绪后直接发送合规的屏幕帧，UI 摘要仍在说话时发送，挂断/重连时丢弃；服务端按音频 VAD 提交轮次。锁屏、无单一聚焦应用窗口、输入法遮挡、系统权限窗口、弹出的通知（收到后 10 秒内）、其他应用或 KBot 自己的悬浮内容、已知账户/支付/认证线索、含可编辑字段或可检测个人号码的页面不发送视觉帧。UI 过滤是启发式，不是通用 DLP；未被识别的敏感内容仍可能进入已授权的屏幕共享。关闭共享则既不发 UI/图像，也不向模型暴露任何手机工具。
+- P4 仅在显式共享屏幕时开放现有 `PhoneTools`。参数先解析、按 allowlist 派发、核对目标控件和模型看到的是否一致，再经过敏感分类和确认门。有普通输入框的页面可以操作，但原有内容不发给模型；密码框所在页面仍然拒绝。支付/发送/删除等会在当前页面上弹出确认卡片，由用户逐次批准；未响应 45 秒按拒绝。用户插话会取消模型回答和尚未完成的工具协程；已进入 Android 系统的无障碍手势不承诺可撤销，结果不确定时要求先重新读屏，绝不自动重试。
 - P5 两种通话均仅对网络断开/连接超时重连，指数退避带随机抖动（最多 6 次，等待封顶 8 秒）；鉴权和协议错误不循环重连。每次重连新建连接/音频设备并等待一份新的屏幕版本，不重放旧音频、图片、对话转录或工具调用；因此旧模型上下文不会恢复，用户可能需要重述上一句。内存回压上限为有界事件队列、工具参数 16,384 字符、工具结果 8,000 字符、图片 190 KiB。
 
-核心协议用 MockWebServer 验证：session.update 配置、语音后图像/UI 轮次、function call 解码、同连接回传工具结果和 response.create、VAD 插话取消工具、敏感确认/过期 revision/断网策略等。**这证明客户端工程路径，不证明百炼真实部署接受配置、模型确实调用工具、真实图像理解正确或真机时延达到指标。** 真实 API 与真机音频/跨 App 确认验收仍需后续联调；用户离开 KBot 后，待确认操作要返回 KBot 页面处理。返回导致页面变化时，批准也不能绕过旧版本保护；需重新读屏和发出指令。
+核心协议用 MockWebServer 验证：session.update 配置、语音后图像/UI 轮次、function call 解码、同连接回传工具结果和 response.create、VAD 插话取消工具、敏感确认/控件变化/断网策略等。**这证明客户端工程路径，不证明百炼真实部署接受配置、模型确实调用工具、真实图像理解正确或真机时延达到指标。** 真实 API 与真机音频/跨 App 确认验收仍需后续联调。确认卡片用无障碍悬浮层直接显示在当前应用上，用户不用切回 KBot；等待期间锁屏按拒绝处理，页面变了则批准也不执行，需重新读屏。
 
 **协议参考（核对日期：2026-12-20）**：阿里云百炼 [Qwen-Omni-Realtime WebSocket 接入](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)、[WebRTC 接入](https://help.aliyun.com/zh/model-studio/omni-realtime-webrtc-access)、[客户端事件](https://help.aliyun.com/zh/model-studio/client-events)、[服务端事件](https://help.aliyun.com/zh/model-studio/server-events)和 [API Key 防泄漏最佳实践](https://help.aliyun.com/zh/model-studio/api-key-leak-prevention)。实现使用 `session.update` 的 `audio.input/output.format`、`input_image_buffer.append`、`response.function_call_arguments.done`、`conversation.item.create(function_call_output)` 后接 `response.create`。模型/区域是否对具体业务空间开放仍需真实账号确认。
 

@@ -190,4 +190,4 @@ Room 数据库 `kbot.db`（`:data`），表结构见 `data/.../db/Entities.kt`�
 
 ### 实时 Agent 适配边界（foundation）
 
-`core/realtime/ScreenContextProjector`、`ToolDispatchGate` 和 `ReconnectPolicy` 是 P3–P5 的供应商无关核心契约。它们目前由单测验证，尚未装配进 Qwen WebSocket/Android 云端通话；不要把这些基础构件描述成已完成的屏幕上传、实时模型工具执行或自动重连。屏幕投影不输出截图和输入框值，分享授权仅限一次内存会话；敏感线索 fail-closed 属启发式，真机跨 App 仍需平台安全窗口和人工授权验证。工具执行器必须利用 Android 现有原生节点复核并维持确认门；重新连接不得重放非幂等动作。
+`core/realtime/ScreenContextProjector`、`ToolDispatchGate` 和 `ReconnectPolicy` 是 P3–P5 的供应商无关核心契约。它们已经装配进云端通话（`app/.../live/` 的 `CloudConnections`、`SharedScreen`、`ScreenStream`），由单测和本地协议模拟验证，真实云端和真机还没有验收。屏幕投影不输出截图和输入框值，分享授权仅限一次内存会话；敏感线索 fail-closed 属启发式，真机跨 App 仍需平台安全窗口和人工授权验证。工具执行器必须利用 Android 现有原生节点复核并维持确认门；重新连接不得重放非幂等动作。

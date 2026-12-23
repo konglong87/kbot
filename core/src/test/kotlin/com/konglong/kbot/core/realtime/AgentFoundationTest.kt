@@ -52,21 +52,49 @@ class AgentFoundationTest {
             bounds = Bounds(0, 0, 30, 30), clickable = true)), consent))
     }
 
-    @Test fun toolGateRejectsStaleAndDuplicateCallsAndRevalidatesAfterExecution() = runTest {
-        var revision = 4L
+    @Test fun toolGateRejectsUnknownAndDuplicateCallsAndKeepsTheResult() = runTest {
         var runs = 0
-        val gate = ToolDispatchGate({ revision }, RealtimeToolExecutor { runs++; "ok" }, setOf("tap"))
-        val request = RealtimeToolRequest("call-1", 4, "tap", "node=7")
-        assertEquals(ToolDispatchStatus.EXECUTED, gate.dispatch(request).status)
+        val gate = ToolDispatchGate(RealtimeToolExecutor { runs++; "clicked, now on page B" }, setOf("tap"))
+        val request = RealtimeToolRequest("call-1", "tap", "node=7")
+        assertEquals(ToolDispatchResult(ToolDispatchStatus.EXECUTED, "clicked, now on page B"), gate.dispatch(request))
         assertEquals(ToolDispatchStatus.DUPLICATE, gate.dispatch(request).status)
         assertEquals(ToolDispatchStatus.REJECTED, gate.dispatch(request.copy(id = "x", name = "delete")).status)
-        assertEquals(ToolDispatchStatus.STALE_SCREEN, gate.dispatch(request.copy(id = "stale", screenRevision = 3)).status)
-        val changing = ToolDispatchGate({ revision }, RealtimeToolExecutor {
-            revision++
-            "clicked"
-        }, setOf("tap"))
-        assertEquals(ToolDispatchStatus.EXECUTED_SCREEN_CHANGED, changing.dispatch(request.copy(id = "race")).status)
         assertEquals(1, runs)
+    }
+
+    @Test fun banksAndPasswordManagersWithoutTellingPackageNamesAreBlocked() {
+        val consent = ScreenShareConsent.grantForCurrentCall()
+        val projector = ScreenContextProjector()
+        val plain = UiNode(1, null, "TextView", text = "Home", bounds = Bounds(0, 0, 30, 30))
+        for (pkg in listOf("com.icbc", "cmb.pb", "com.chinamworld.main", "com.x8bit.bitwarden")) {
+            val page = snapshot(plain, pkg = pkg)
+            assertNull(projector.project(1, page, consent), pkg)
+            assertNull(projector.sanitizeForTools(page, consent), pkg)
+            assertFalse(projector.allowsVisualFrame(page, consent), pkg)
+        }
+        assertNotNull(projector.project(1, snapshot(plain, pkg = "com.icbcgames"), consent))
+        assertNull(projector.project(1, snapshot(plain.copy(text = "可用余额 88.00")), consent))
+    }
+
+    @Test fun oneTimeCodeKeepsTheWholePictureLocal() {
+        val consent = ScreenShareConsent.grantForCurrentCall()
+        val page = snapshot(UiNode(1, null, "TextView", text = "【某店】482913，5 分钟内有效", bounds = Bounds(0, 0, 30, 30)))
+        assertFalse(ScreenContextProjector().allowsVisualFrame(page, consent))
+    }
+
+    @Test fun onlyDeliveredScreensCountAsSeenAndReconnectForgets() {
+        val seen = SeenScreen()
+        val a = snapshot(pkg = "a"); val b = snapshot(pkg = "b")
+        seen.offer(1, a); seen.offer(2, b)
+        assertNull(seen.current)
+        seen.delivered(1)
+        assertEquals("a", seen.current?.packageName)
+        seen.delivered(99)
+        assertEquals("a", seen.current?.packageName)
+        seen.saw(b)
+        assertEquals("b", seen.current?.packageName)
+        seen.reset(); seen.delivered(2)
+        assertNull(seen.current)
     }
 
     @Test fun reconnectPolicyCapsAttemptsNeverReplaysAndResetsAfterSuccess() {
@@ -81,17 +109,17 @@ class AgentFoundationTest {
     @Test fun interruptionAdvancesEpochWithoutWaitingForActiveTool() = runTest {
         val entered = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()
-        val gate = ToolDispatchGate({ 1 }, RealtimeToolExecutor {
+        val gate = ToolDispatchGate(RealtimeToolExecutor {
             entered.complete(Unit)
             finish.await()
             "done"
         }, setOf("tap"))
-        val job = launch { gate.dispatch(RealtimeToolRequest("slow", 1, "tap", "")) }
+        val job = launch { gate.dispatch(RealtimeToolRequest("slow", "tap", "")) }
         entered.await()
         gate.interrupt()
         finish.complete(Unit)
         job.join()
         assertEquals(ToolDispatchStatus.DUPLICATE,
-            gate.dispatch(RealtimeToolRequest("slow", 1, "tap", "")).status)
+            gate.dispatch(RealtimeToolRequest("slow", "tap", "")).status)
     }
 }

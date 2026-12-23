@@ -1,6 +1,7 @@
 package com.konglong.kbot.live
 
 import com.konglong.kbot.core.realtime.*
+import com.konglong.kbot.core.screen.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.JsonObject
@@ -11,6 +12,8 @@ class CloudConnectionsTest {
     private val events = mutableListOf<String>()
     private var attempts = 0
     private var calls = 0
+    private val seen = SeenScreen()
+    private val page = ScreenSnapshot(DisplayTarget.Main, "com.example", 100, 100, emptyList(), "", 0)
     private var caps = RealtimeCallCapabilities(true, true, true, true, true)
     private val tool = CallEvent.ToolCall("c1", "response", "tap", "{}")
     private fun runner(body: suspend (RealtimeCallRuntime, (Long) -> Unit) -> Unit): CloudConnections {
@@ -35,13 +38,15 @@ class CloudConnectionsTest {
         return CloudConnections(provider, { RealtimeCallRequest("test", "fake", listOf(
             RealtimeFunction("tap", "tap", JsonObject(emptyMap())))) }, null, {
             try { awaitCancellation() } finally { events += "stop" }
-        }, ToolDispatchGate({ 7L }, { calls++; "ok" }, setOf("tap")), {}, ReconnectPolicy(maxAttempts = 1) { it })
+        }, ToolDispatchGate({ calls++; "ok" }, setOf("tap")), {}, ReconnectPolicy(maxAttempts = 1) { it }, seen)
     }
 
     @Test fun disconnectStopsMonitorAndClosesBeforeBackoffWithoutReusingScreenOrTool() = runTest {
         val run = runner { runtime, delivered ->
-            assertNotEquals("ok", runtime.executeTool(tool.copy(callId = "not-seen")))
+            assertNull(seen.current, "新连接里模型还没看过屏幕")
+            seen.offer(7, page)
             delivered(7)
+            assertSame(page, seen.current)
             if (attempts == 1) {
                 assertEquals("ok", runtime.executeTool(tool))
                 throw CallFailure(CallIssue.NETWORK)
@@ -91,7 +96,7 @@ class CloudConnectionsFaultInjectionTest {
             }
         }
         val result = assertFailsWith<CallFailure> {
-            CloudConnections(provider, { RealtimeCallRequest("w", "t", emptyList()) }, null, null, ToolDispatchGate({ 1 }, { "" }, emptySet()), {}, ReconnectPolicy(maxAttempts = 6) { 0 }).run {}
+            CloudConnections(provider, { RealtimeCallRequest("w", "t", emptyList()) }, null, null, ToolDispatchGate({ "" }, emptySet()), {}, ReconnectPolicy(maxAttempts = 6) { 0 }).run {}
         }
         assertEquals(CallIssue.AUTH, result.issue)
         assertEquals(1, created)
@@ -116,7 +121,7 @@ class CloudConnectionsFaultInjectionTest {
             }
         }
         assertFailsWith<CallFailure> {
-            CloudConnections(provider, { RealtimeCallRequest("w", "t", emptyList()) }, null, null, ToolDispatchGate({ 1 }, { "" }, emptySet()), {}, ReconnectPolicy(maxAttempts = 6) { 0 }).run {}
+            CloudConnections(provider, { RealtimeCallRequest("w", "t", emptyList()) }, null, null, ToolDispatchGate({ "" }, emptySet()), {}, ReconnectPolicy(maxAttempts = 6) { 0 }).run {}
         }
         assertEquals(7, created)
     }

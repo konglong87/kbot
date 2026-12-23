@@ -1,5 +1,11 @@
 package com.konglong.kbot.ui.live
 
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -9,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -29,10 +36,16 @@ internal fun CloudCall(container: AppContainer, mic: MicPermission, dismiss: () 
     val host = container.live
     val phase by host.cloudPhase.collectAsStateWithLifecycle()
     val problem by host.cloudProblem.collectAsStateWithLifecycle()
-    val confirmation by host.cloudConfirmation.collectAsStateWithLifecycle()
     var route by remember { mutableStateOf(CloudRoute.DIRECT) }
     var share by remember { mutableStateOf(false) }
     var entering by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var notifications by remember { mutableStateOf(canNotify(context)) }
+    // 挂断入口在通知里，拨号前先要通知权限；拒绝了也能打，只是要回到这里挂断
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notifications = canNotify(context)
+        entering = true
+    }
     when {
         phase != null -> AlertDialog(
             properties = secure, onDismissRequest = {}, title = { Text(host.activeRoute.label) },
@@ -47,7 +60,7 @@ internal fun CloudCall(container: AppContainer, mic: MicPermission, dismiss: () 
                         else -> "正在连接…"
                     })
                     Text(if (host.sharing) "屏幕共享和手机工具已开启" else "仅语音 · 未共享屏幕")
-                    Text("切到后台仍会继续。可从通知中退出 Live。")
+                    Text(if (notifications) "切到后台仍会继续。可从通知中退出 Live。" else NO_NOTIFICATION)
                 }
             },
             confirmButton = { Button(onClick = { host.endCloudCall(); dismiss() }) { Text("挂断") } },
@@ -79,28 +92,29 @@ internal fun CloudCall(container: AppContainer, mic: MicPermission, dismiss: () 
                         Text("共享屏幕并允许手机操作", Modifier.weight(1f))
                         Switch(share, { share = it })
                     }
-                    Text(if (share) "将 UI 摘要和限频画面发给模型。敏感信息过滤可能遗漏；发送、支付、删除等需回到 KBot 确认。挂断即停止。"
+                    Text(if (share) "将 UI 摘要和限频画面发给模型。敏感信息过滤可能遗漏；发送、支付、删除等会在当前页面弹出卡片请你确认。挂断即停止。"
                         else "仅发送语音，不读屏、不操作手机。", style = MaterialTheme.typography.bodySmall)
+                    if (!notifications) Text(NO_NOTIFICATION, style = MaterialTheme.typography.bodySmall)
                     if (!mic.granted) TextButton(onClick = mic.openSettings) { Text("去系统设置授权麦克风") }
                 }
             },
-            confirmButton = { Button(onClick = { if (mic.granted) entering = true else mic.request() }) {
+            confirmButton = { Button(onClick = {
+                when {
+                    !mic.granted -> mic.request()
+                    !notifications && Build.VERSION.SDK_INT >= 33 -> askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else -> entering = true
+                }
+            }) {
                 Text(if (mic.granted) "填写凭证" else "授权麦克风")
             } },
             dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
         )
     }
-    confirmation?.let { request ->
-        AlertDialog(
-            properties = secure,
-            onDismissRequest = { host.resolveCloudConfirmation(request.id, false) },
-            title = { Text("确认手机操作") },
-            text = { Text(request.summary) },
-            confirmButton = { Button(onClick = { host.resolveCloudConfirmation(request.id, true) }) { Text("确认一次") } },
-            dismissButton = { TextButton(onClick = { host.resolveCloudConfirmation(request.id, false) }) { Text("拒绝") } },
-        )
-    }
 }
+
+private const val NO_NOTIFICATION = "没有打开通知权限：切到后台后通话仍会继续，要回到这里才能挂断。"
+
+private fun canNotify(context: Context) = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
 @Composable
 private fun CredentialDialog(route: CloudRoute, origin: String, problem: String?, back: () -> Unit, dial: (String, String) -> Unit) {

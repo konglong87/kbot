@@ -42,10 +42,12 @@ class LiveMicService : Service() {
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "KBot Live", NotificationManager.IMPORTANCE_LOW))
         val exit = PendingIntent.getService(this, ID, Intent(this, LiveMicService::class.java).setAction(EXIT),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = packageManager.getLaunchIntentForPackage(packageName)?.let { PendingIntent.getActivity(this, ID, it, PendingIntent.FLAG_IMMUTABLE) }
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("KBot Live · 实时会话")
             .setContentText("麦克风服务运行中。点「退出 Live」挂断并停止屏幕共享。")
+            .setContentIntent(open)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "退出 Live", exit).build())
             .build()

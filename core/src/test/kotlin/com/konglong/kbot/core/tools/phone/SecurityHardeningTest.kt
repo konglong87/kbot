@@ -160,4 +160,27 @@ class SecurityHardeningTest {
         assertTrue(text(r).contains("变了"), text(r))
         assertTrue(ctx.screen.actions.isEmpty())
     }
+
+    @Test
+    fun `长按的控件在读屏之后变了也拒绝`() = runTest {
+        val old = snapshotOf(button(1, "照片"))
+        val now = snapshotOf(button(1, "聊天记录"))
+        val ctx = Ctx(Screen(mutableListOf(old, now)))
+        run("read_screen", ctx)
+        val r = run("long_press", ctx, buildJsonObject { put("node_id", 1) })
+        assertTrue(r.isError, text(r))
+        assertTrue(text(r).contains("变了"), text(r))
+        assertTrue(ctx.screen.actions.isEmpty())
+    }
+
+    @Test
+    fun `目标以外的变化不影响操作，目标本身、应用变了才算`() {
+        val was = snapshotOf(button(1, "播放", b = Bounds(0, 100, 1080, 200)), uiNode(2, "00:01", b = Bounds(0, 900, 1080, 1000)))
+        val ticking = snapshotOf(button(1, "播放", b = Bounds(0, 100, 1080, 200)), uiNode(2, "00:02", b = Bounds(0, 900, 1080, 1000)))
+        assertFalse(TargetCheck.changed(ScreenAction.TapNode(1), was, ticking))
+        assertFalse(TargetCheck.changed(ScreenAction.Tap(500, 150), was, ticking))
+        assertTrue(TargetCheck.changed(ScreenAction.Tap(500, 950), was, ticking))
+        assertTrue(TargetCheck.changed(ScreenAction.TapNode(1), was, ticking.copy(packageName = "com.other")))
+        assertTrue(TargetCheck.changed(ScreenAction.Back, was, ticking.copy(packageName = "com.other")))
+    }
 }

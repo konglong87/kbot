@@ -2,7 +2,6 @@ package com.konglong.kbot.live
 
 import com.konglong.kbot.core.realtime.*
 import kotlinx.coroutines.*
-import java.util.concurrent.atomic.AtomicLong
 
 /** One retry budget per call. Only the dispatch gate (including its duplicate history) survives a reconnect. */
 internal class CloudConnections(
@@ -13,6 +12,7 @@ internal class CloudConnections(
     private val dispatch: ToolDispatchGate,
     private val log: (String) -> Unit,
     private val retry: ReconnectPolicy = ReconnectPolicy(),
+    private val seen: SeenScreen = SeenScreen(),
 ) {
     suspend fun run(report: (CallPhase) -> Unit) {
         while (true) {
@@ -39,9 +39,9 @@ internal class CloudConnections(
         val caps = session.capabilities
         if (!caps.audioInput || !caps.audioOutput || (screen != null && (!caps.screenContext || !caps.visualFrames)) ||
             (config.functions.isNotEmpty() && !caps.functionCalls)) throw CallFailure(CallIssue.PROTOCOL)
-        val revision = AtomicLong(NO_SCREEN)
+        seen.reset() // A new connection starts with an empty model context.
         val owner = currentCoroutineContext().job
-        if (screen != null) session.setScreenContextDeliveredListener(revision::set)
+        if (screen != null) session.setScreenContextDeliveredListener(seen::delivered)
         val monitor = screen?.let { stream -> launch { stream(session) } }
         val runtime = object : RealtimeCallRuntime {
             override val trace = log
@@ -49,29 +49,24 @@ internal class CloudConnections(
             override val executeTool: suspend (CallEvent.ToolCall) -> String = { call ->
                 owner.ensureActive()
                 currentCoroutineContext().ensureActive()
-                val seen = revision.get()
-                if (screen == null || seen < 0 || config.functions.none { it.name == call.name }) {
+                if (screen == null || config.functions.none { it.name == call.name }) {
                     ToolDispatchResult(ToolDispatchStatus.REJECTED).toAgentMessage()
-                } else dispatch.dispatch(RealtimeToolRequest(call.callId, seen, call.name, call.arguments)).toAgentMessage()
+                } else dispatch.dispatch(RealtimeToolRequest(call.callId, call.name, call.arguments)).toAgentMessage()
             }
         }
         try {
             session.run(runtime, report)
         } finally {
-            revision.set(NO_SCREEN)
             monitor?.cancel() // coroutineScope joins the monitor before use{} closes the session, even on cancellation.
+            seen.reset()
             log("connection=ending provider=${provider.id}")
         }
     }
-
-    private companion object { const val NO_SCREEN = -1L }
 }
 
 private fun ToolDispatchResult.toAgentMessage(): String = when (status) {
     ToolDispatchStatus.EXECUTED -> detail
-    ToolDispatchStatus.EXECUTED_SCREEN_CHANGED -> "Action may have completed, but the screen changed during verification. Read the current screen; do not repeat automatically."
     ToolDispatchStatus.DUPLICATE -> "Duplicate call id; action was not repeated."
-    ToolDispatchStatus.STALE_SCREEN -> "Screen changed since the latest shared context. Read current screen; do not retry this action."
     ToolDispatchStatus.CANCELLED -> "Action was interrupted; its outcome may be uncertain. Read current screen before continuing."
     ToolDispatchStatus.REJECTED -> "Tool rejected or failed safely. Do not retry automatically."
 }

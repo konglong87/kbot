@@ -116,11 +116,12 @@ class ScreenContextProjector(
 
     private fun sensitive(value: String) = BLOCKING_WORDS.any { it.containsMatchIn(value) }
     private fun containsPersonalOrSensitiveData(value: String) = sensitive(value) || EMAIL.containsMatchIn(value) ||
-        PHONE.containsMatchIn(value) || LONG_NUMBER.containsMatchIn(value) || CHINA_ID.containsMatchIn(value) ||
+        PHONE.containsMatchIn(value) || OTP.containsMatchIn(value) || LONG_NUMBER.containsMatchIn(value) || CHINA_ID.containsMatchIn(value) ||
         value.count(Char::isDigit) in MIN_PERSONAL_DIGITS..MAX_PERSONAL_DIGITS
     private fun redactPatterns(value: String) = value.replace(EMAIL, "[email hidden]")
         .replace(PHONE, "[phone hidden]").replace(CARD_LIKE, "[number hidden]").replace(OTP, "[code hidden]")
-    private fun sensitivePackage(value: String) = SENSITIVE_PACKAGE_WORDS.any { it.containsMatchIn(value) }
+    private fun sensitivePackage(value: String) = SENSITIVE_PACKAGE_WORDS.any { it.containsMatchIn(value) } ||
+        SENSITIVE_PACKAGES.any { value.equals(it, ignoreCase = true) || value.startsWith("$it.", ignoreCase = true) }
 
     private companion object {
         const val DEFAULT_MAX_NODES = 120
@@ -130,9 +131,22 @@ class ScreenContextProjector(
         val WHITESPACE = Regex("\\s+")
         val SENSITIVE_PACKAGE_WORDS = listOf("bank", "wallet", "pay", "authenticator", "password", "credential")
             .map { Regex("(?i)${Regex.escape(it)}") }
+        /** 包名里看不出来的银行、理财、支付和密码管理应用；名单不可能完整，漏掉的靠界面文字兜底。 */
+        val SENSITIVE_PACKAGES = listOf(
+            // 银行
+            "com.icbc", "cmb.pb", "com.cmbchina", "com.chinamworld", "com.bankcomm", "com.cib", "com.cmbc",
+            // 数字人民币、券商、理财
+            "cn.gov.pbc.dcep", "com.hexin.plat.android", "com.eastmoney.android", "com.antfortune.wealth", "com.jd.jrapp",
+            // 海外支付、银行和加密货币
+            "com.venmo", "com.squareup.cash", "com.revolut", "com.transferwise", "com.chase", "com.wf", "com.infonow.bofa",
+            "com.coinbase", "com.binance", "io.metamask",
+            // 密码管理和两步验证
+            "com.x8bit.bitwarden", "com.bitwarden", "com.lastpass", "com.dashlane", "com.callpod.android_apps.keeper",
+            "keepass2android", "com.kunzisoft.keepass", "com.authy", "proton.android.pass", "me.proton.android.pass",
+        )
         val BLOCKING_WORDS = listOf(
             "password", "passwd", "pwd", "验证码", "口令", "密码", "cvv", "安全码", "银行卡", "信用卡",
-            "身份证", "社保卡", "支付密码", "转账", "payment", "bank account", "card number", "security code",
+            "身份证", "社保卡", "支付密码", "转账", "余额", "可用额度", "account balance", "available balance", "payment", "bank account", "card number", "security code",
             "verification code", "one-time code", "social security", "passport",
         ).map { Regex("(?i)${Regex.escape(it)}") }
         val EMAIL = Regex("(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b")

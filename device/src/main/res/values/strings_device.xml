@@ -4,6 +4,9 @@
     <string name="device_a11y_description">让 kbot 在你发出任务后，读取屏幕上的文字、点击、输入和滑动，替你操作手机。只在你交给 bot 任务时才会动作，随时可以在悬浮条或通知里停止。</string>
 
     <string name="device_overlay_stop">停止</string>
+    <string name="device_confirm_title">kbot 要做这一步，可以吗？</string>
+    <string name="device_confirm_deny">拒绝</string>
+    <string name="device_confirm_approve">确认一次</string>
     <string name="device_overlay_preparing">准备中</string>
     <string name="device_overlay_step">第 %1$d/%2$d 步</string>
     <string name="device_overlay_queued">排队等屏中</string>

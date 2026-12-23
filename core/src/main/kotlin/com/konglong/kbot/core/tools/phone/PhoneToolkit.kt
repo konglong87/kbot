@@ -5,6 +5,7 @@ import com.konglong.kbot.core.confirm.ConfirmationRequest
 import com.konglong.kbot.core.model.ContentBlock
 import com.konglong.kbot.core.screen.ActionOutcome
 import com.konglong.kbot.core.screen.DisplayTarget
+import com.konglong.kbot.core.screen.ModelAwareScreenController
 import com.konglong.kbot.core.screen.ScreenAction
 import com.konglong.kbot.core.screen.VerifiedScreenController
 import com.konglong.kbot.core.screen.ScreenController
@@ -52,6 +53,10 @@ internal class PhoneToolkit(
     private fun remember(sessionId: String, s: ScreenSnapshot) = synchronized(snapshots) { snapshots[sessionId] = s }
     private fun recall(sessionId: String): ScreenSnapshot? = synchronized(snapshots) { snapshots[sessionId] }
 
+    /** 模型说的 node_id 是照着哪一屏说的。 */
+    private fun known(ctx: ToolContext, screen: ScreenController): ScreenSnapshot? =
+        if (screen is ModelAwareScreenController) screen.seen else recall(ctx.sessionId)
+
     fun tools(): List<Tool> = listOf(
         tool(
             "read_screen",
@@ -80,15 +85,19 @@ internal class PhoneToolkit(
             schema(props = targetProps() + ("duration_ms" to intProp("按住多久，毫秒，默认 600"))),
         ) { a, ctx ->
             val d = (a.optInt("duration_ms") ?: 600).toLong().coerceIn(300, 5000)
-            val snap = ctx.screen().let { recall(ctx.sessionId) ?: it.read().also { s -> remember(ctx.sessionId, s) } }
-            val (x, y) = when (val t = a.target()) {
+            val t = a.target()
+            val (x, y) = when (t) {
                 is Target.Point -> t.x to t.y
                 is Target.Node -> {
+                    val screen = ctx.screen()
+                    val snap = known(ctx, screen)
+                        ?: if (screen is ModelAwareScreenController) throw ArgError("还没看过现在的屏幕，请先调用 read_screen。")
+                        else screen.read().also { s -> remember(ctx.sessionId, s) }
                     val n = NodeLabels.byId(snap, t.id) ?: throw ArgError("node_id ${t.id} 不在最近一次读屏里，请先调用 read_screen。")
                     n.bounds.centerX to n.bounds.centerY
                 }
             }
-            act(ctx, ScreenAction.LongPress(x, y, d)) { "长按坐标 ($x,$y)" }
+            act(ctx, ScreenAction.LongPress(x, y, d), (t as? Target.Node)?.id) { "长按坐标 ($x,$y)" }
         },
         tool(
             "input_text",
@@ -173,13 +182,22 @@ internal class PhoneToolkit(
     )
 
     /** 动作工具的公共流程：自家界面检查 → 最新读屏 → 敏感确认 → 执行 → 等界面稳定 → 读屏附在结果里。 */
-    private suspend fun act(ctx: ToolContext, action: ScreenAction, describe: (ScreenSnapshot?) -> String): ToolResult {
+    private suspend fun act(
+        ctx: ToolContext,
+        action: ScreenAction,
+        /** 动作本身只带坐标、但坐标是从某个控件换算来的时候，把那个控件的编号也带上，用来核对它有没有变。 */
+        fromNode: Int? = null,
+        describe: (ScreenSnapshot?) -> String,
+    ): ToolResult {
         if (action is ScreenAction.LaunchApp && isOwnApp(action.packageName)) {
             return ToolResult.error(SELF_APP_REFUSED)
         }
         val screen = ctx.screen()
-        val cached = recall(ctx.sessionId)
+        val cached = known(ctx, screen)
         val touchesContent = action !is ScreenAction.LaunchApp && action != ScreenAction.Back && action != ScreenAction.Home
+        if (screen is ModelAwareScreenController && touchesContent && cached == null) {
+            return ToolResult.error("还没看过现在的屏幕，请先调用 read_screen。")
+        }
         // 作用在屏幕内容上的动作，用执行前最新的一屏来判断，而不是可能已经过期的缓存。
         // 刚建好的虚拟屏上还没有窗口，读不到屏；打开应用、返回、回桌面这类动作不依赖控件，照样执行。
         val before: ScreenSnapshot? = if (touchesContent || cached == null) {
@@ -202,7 +220,7 @@ internal class PhoneToolkit(
             is ScreenAction.TapNode -> action.nodeId
             is ScreenAction.InputText -> action.nodeId
             is ScreenAction.Scroll -> action.nodeId
-            else -> null
+            else -> fromNode
         }
         if (ref != null && (before == null || NodeLabels.byId(before, ref) == null)) {
             return ToolResult.error("node_id $ref 不在最近一次读屏里（可能界面已经变了），请先调用 read_screen 再操作。")
@@ -211,9 +229,12 @@ internal class PhoneToolkit(
         if (ref != null && cached != null && cached !== before) {
             val was = NodeLabels.byId(cached, ref)
             val now = NodeLabels.byId(before, ref)
-            if (was != null && now != null && !sameControl(was, now)) {
+            if (was != null && now != null && !TargetCheck.sameControl(was, now)) {
                 return ToolResult.error("界面在你上次读屏之后变了，node_id $ref 现在指向别的控件。请先调用 read_screen 再操作。")
             }
+        }
+        if (screen is ModelAwareScreenController && touchesContent && cached != null && before != null && TargetCheck.changed(action, cached, before)) {
+            return ToolResult.error("要操作的位置在你上次看到之后变了。请先调用 read_screen 再操作。")
         }
         val what = describe(before)
 
@@ -256,9 +277,6 @@ internal class PhoneToolkit(
         val v = nameOrPackage.trim()
         return v.equals(own, ignoreCase = true) || v.equals(OWN_APP_NAME, ignoreCase = true)
     }
-
-    private fun sameControl(a: com.konglong.kbot.core.screen.UiNode, b: com.konglong.kbot.core.screen.UiNode) =
-        a.bounds == b.bounds && a.text == b.text && a.contentDescription == b.contentDescription && a.className == b.className
 
     /** 主屏的执行器认 node id；虚拟屏的只认坐标，在这里先换算。 */
     private suspend fun perform(screen: ScreenController, action: ScreenAction, snap: ScreenSnapshot?): ActionOutcome {
