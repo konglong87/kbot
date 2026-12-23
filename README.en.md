@@ -22,6 +22,7 @@
 - ⏰ **Reaches out first** — runs on a schedule, on a matching notification or when another task finishes, then notifies you.
 - 🫧 **Floating bubble & task board** — check progress, stop, confirm, or say something to a bot from anywhere.
 - 🎙️ **Voice mode** — hands-free, full-screen conversation.
+- **[KBot Live (experimental)](docs/live.md)** — practise "show me → do it for me → stop", or toggle the dark theme on Android's display settings by voice. Experimental cloud calls support WSS, a [self-hosted gateway](server/realtime/README.md) and WebRTC, with separately enabled screen sharing. Not yet verified against the real service or on physical phones.
 - 💻 **Remote control** — drive it from a browser on the same Wi‑Fi.
 - 🔀 **Two providers with fallback** — Claude and OpenAI-compatible APIs; switches to a backup model when the primary fails.
 

@@ -21,6 +21,7 @@ kbot → Settings → Models:
 |---|---|
 | Claude | API key; leave the base URL empty. Default model `claude-opus-5-5` |
 | OpenAI-compatible | Base URL (up to `/v1`), API key, model name. Works with most hosted models |
+| OpenRouter free route | Base URL `https://openrouter.ai/api/v1`, model `openrouter/free`, plus your own API key. A shared free pool: it may be rate-limited, and real-time voice is not guaranteed |
 | Demo model | Nothing. Understands only sentences like "open Settings, tap 「显示」, turn 「深色主题」 on" — for a first look |
 
 **Fallback models**: add one or more in order. When a bot's own model is rate-limited, overloaded, unavailable or not enabled, kbot switches to the next one and comes back after a one-minute cooldown. Fallbacks of the same provider reuse its URL and key — e.g. primary `glm-5.3`, fallback `deepseek-flash`.
