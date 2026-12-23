@@ -183,6 +183,19 @@ class ControllerIntegrationTest {
         assertTrue(platform.keepAlive != null, "Serving 发布时还没开保活")
     }
 
+    @Test fun `还在启动时点了关闭，不会过一会又自己开起来`() {
+        platform.watchDelayMillis = 300
+        controller.startServing()
+        Thread.sleep(100)
+        controller.stopServing()
+        Thread.sleep(600)
+        assertEquals(RemoteState.Off, controller.state.value)
+        assertNull(platform.keepAlive)
+        assertNull(platform.onChanged)
+        startAndWait()
+        assertTrue(platform.keepAlive != null)
+    }
+
     @Test fun `重复打开不会起两个服务`() {
         val s = startAndWait()
         controller.startServing(); controller.startServing()

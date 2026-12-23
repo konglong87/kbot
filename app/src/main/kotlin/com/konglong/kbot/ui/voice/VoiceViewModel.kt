@@ -125,7 +125,7 @@ class VoiceViewModel(
     )
 
     private val device = engine as? LocalSpeech
-    private val local = MutableStateFlow(Local(localOnly = device != null))
+    private val local = MutableStateFlow(Local(localOnly = device?.onDeviceAvailable() == true))
     private val barge = BargeIn(clock, trace)
     private var startedAt: Long? = null
     private var firstText = false

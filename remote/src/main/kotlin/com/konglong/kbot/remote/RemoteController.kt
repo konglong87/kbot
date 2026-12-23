@@ -70,6 +70,8 @@ internal class RemoteController(
     private val auth = RemoteAuth(store, clock)
     private val hub = WsHub()
     private val lock = Any()
+    /** 启动过程排队进行：上一次被取消的启动先收拾干净，再开始新的。 */
+    private val startLock = Any()
 
     private val _state = MutableStateFlow<RemoteState>(RemoteState.Off)
     val state: StateFlow<RemoteState> = _state.asStateFlow()
@@ -91,7 +93,7 @@ internal class RemoteController(
         }
         scope.launch(Dispatchers.IO) {
             try {
-                doStart(generation)
+                synchronized(startLock) { if (synchronized(lock) { startGeneration == generation }) doStart(generation) }
             } finally {
                 synchronized(lock) {
                     if (startGeneration == generation) starting = false
@@ -192,6 +194,9 @@ internal class RemoteController(
 
     private fun stopInternal(finalState: RemoteState) {
         val r = synchronized(lock) {
+            // 还在启动的那一次也作废，它跑到登记那一步会发现自己过期了，自己收尾
+            startGeneration++
+            starting = false
             running.also {
                 running = null
                 if (it != null || finalState !is RemoteState.Off) _state.value = finalState

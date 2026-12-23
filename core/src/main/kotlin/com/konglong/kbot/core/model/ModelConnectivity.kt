@@ -27,8 +27,10 @@ class ModelConnectivityChecker(
                 if (!completed) throw ModelException(ModelException.Kind.NETWORK, "响应没有正常结束")
             }
             ConnectivityResult.Success(clock() - started, config.defaultModel)
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            // 它也是 CancellationException，要先接住，否则会被当成用户取消
+            ConnectivityResult.Failure(clock() - started, ConnectivityResult.Category.TIMEOUT, "连接超时")
         } catch (e: CancellationException) { throw e }
-        catch (e: kotlinx.coroutines.TimeoutCancellationException) { ConnectivityResult.Failure(clock() - started, ConnectivityResult.Category.TIMEOUT, "连接超时") }
         catch (e: ModelException) { ConnectivityResult.Failure(clock() - started, e.kind.toCategory(), e.message ?: "模型请求失败") }
         catch (e: Exception) { ConnectivityResult.Failure(clock() - started, ConnectivityResult.Category.UNKNOWN, e.message ?: "未知错误") }
     }

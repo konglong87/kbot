@@ -14,4 +14,13 @@ class ModelConnectivityTest {
         val result = ModelConnectivityChecker(ModelProviderFactory { provider }).check(ProviderConfig(ProviderKind.FAKE, "", defaultModel = "fake"))
         assertIs<ConnectivityResult.Success>(result); assertTrue(request!!.tools.isEmpty()); assertEquals(4, request!!.maxTokens)
     }
+
+    @Test fun hangingServerIsReportedAsTimeoutInsteadOfCancellation() = runTest {
+        val provider = object : ModelProvider {
+            override val kind = ProviderKind.FAKE
+            override fun stream(value: ModelRequest) = flow<ModelStreamEvent> { kotlinx.coroutines.awaitCancellation() }
+        }
+        val result = ModelConnectivityChecker(ModelProviderFactory { provider }).check(ProviderConfig(ProviderKind.FAKE, "", defaultModel = "fake"))
+        assertEquals(ConnectivityResult.Category.TIMEOUT, assertIs<ConnectivityResult.Failure>(result).category)
+    }
 }

@@ -18,12 +18,14 @@ import com.konglong.kbot.ui.chat.FakeSessions
 import com.konglong.kbot.ui.chat.SID
 import com.konglong.kbot.ui.chat.testSession
 import com.konglong.kbot.voice.ListenState
+import com.konglong.kbot.voice.LocalSpeech
 import com.konglong.kbot.voice.TapAction
 import com.konglong.kbot.voice.VoiceEngine
 import com.konglong.kbot.voice.VoicePhase
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -77,6 +79,13 @@ private class FakeVoice : VoiceEngine {
     override fun release() { released++ }
 }
 
+/** 真机上的引擎还能只在本机识别；[onDevice] 表示这台手机支不支持。 */
+private class FakeLocalVoice(private val onDevice: Boolean, base: FakeVoice = FakeVoice()) : LocalSpeech, VoiceEngine by base {
+    override fun onDeviceAvailable() = onDevice
+    override fun wiredOutput() = false
+    override suspend fun listenLocal(onSpeech: () -> Unit): String? = awaitCancellation()
+}
+
 /** 收到话就把 session 置为运行中，和真实运行时的行为一致。 */
 private class FakeRun(private val sessions: FakeSessions) : SessionRuntime {
     val sent = mutableListOf<String>()
@@ -122,6 +131,18 @@ class VoiceViewModelTest {
     }
 
     private fun assistant(text: String) = KbotEvent.MessageAppended(SID, ChatMessage.assistant(text))
+
+    @Test
+    fun `不支持本机识别的手机默认用系统识别，支持的默认只在本机`() = runTest(dispatcher) {
+        for (onDevice in listOf(false, true)) {
+            val vm = VoiceViewModel(SID, FakeLocalVoice(onDevice), sessions, FakeBots(), events, runtime, texts)
+            vm.state.launchIn(backgroundScope)
+            vm.setMicPermission(true)
+            advanceUntilIdle()
+            assertEquals(onDevice, vm.state.value.localOnly)
+            assertTrue(vm.state.value.phase != VoicePhase.UNAVAILABLE, "onDevice=$onDevice")
+        }
+    }
 
     @Test
     fun `说一句发出去，回复念完再接着听`() = runTest(dispatcher) {
