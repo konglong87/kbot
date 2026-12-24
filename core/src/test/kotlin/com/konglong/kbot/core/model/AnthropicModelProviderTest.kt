@@ -330,4 +330,43 @@ class AnthropicModelProviderTest {
         assertEquals("好", completed(runBlocking { official.stream(step).toList() }).message.text)
         assertEquals(3, marks(server.takeRequest().body.readUtf8()))
     }
+
+    // ---- 回复上限和超时 ----
+
+    private fun sentLimit() = body()["max_tokens"]!!.jsonPrimitive.content.toInt()
+
+    @Test
+    fun `平常的请求给足回复上限，特意给小的照原样`() {
+        repeat(3) { server.enqueue(done) }
+        collect(step)
+        collect(step.copy(maxTokens = 4))
+        collect(step.copy(maxTokens = 60_000))
+        assertEquals(listOf(25_000, 4, 60_000), List(3) { sentLimit() })
+    }
+
+    @Test
+    fun `模型接受不了大上限时退回原来的并记住，只影响这个模型`() {
+        server.enqueue(errorResponse(400, "invalid_request_error", "max_tokens: 25000 > 8192, which is the maximum allowed number of output tokens for old-model"))
+        repeat(3) { server.enqueue(done) }
+        val old = step.copy(model = "old-model")
+        assertEquals("好", completed(collect(old)).message.text)
+        collect(old)
+        collect(step.copy(model = "new-model"))
+        assertEquals(listOf(25_000, 4_096, 4_096, 25_000), List(4) { sentLimit() })
+    }
+
+    @Test
+    fun `大上限和缓存标记都不认的中转也能用`() {
+        server.enqueue(errorResponse(400, "invalid_request_error", "max_tokens is too large"))
+        server.enqueue(errorResponse(400, "invalid_request_error", "cache_control: Extra inputs are not permitted"))
+        server.enqueue(done)
+        assertEquals("好", completed(collect(step)).message.text)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun `长回复不会在五分钟时被掐断，但断流仍能发现`() {
+        assertEquals(java.time.Duration.ofMinutes(5), AnthropicModelProvider.TIMEOUT.read())
+        assertTrue(AnthropicModelProvider.TIMEOUT.request() >= java.time.Duration.ofMinutes(30))
+    }
 }

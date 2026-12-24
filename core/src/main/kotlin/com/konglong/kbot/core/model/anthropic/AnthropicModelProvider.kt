@@ -3,6 +3,7 @@ package com.konglong.kbot.core.model.anthropic
 import com.anthropic.client.AnthropicClient
 import com.anthropic.client.okhttp.AnthropicOkHttpClient
 import com.anthropic.core.JsonValue
+import com.anthropic.core.Timeout
 import com.anthropic.core.http.StreamResponse
 import com.anthropic.errors.AnthropicIoException
 import com.anthropic.errors.AnthropicRetryableException
@@ -72,22 +73,13 @@ class AnthropicModelProvider(
             .apply { config.baseUrl?.takeIf { it.isNotBlank() }?.let { baseUrl(it.trimEnd('/')) } }
             // 重试交给智能体循环，SDK 自己不重试，免得两层叠在一起。
             .maxRetries(0)
-            .timeout(Duration.ofMinutes(5))
+            .timeout(TIMEOUT)
             .build()
     }
 
     override fun stream(request: ModelRequest): Flow<ModelStreamEvent> = flow {
-        val caching = request.worthCaching && config.baseUrl.orEmpty() !in refusesCacheMarks
         val job = currentCoroutineContext().job
-        val response = try {
-            open(request, caching)
-        } catch (e: ModelException) {
-            if (!caching || !relayed || e.kind != ModelException.Kind.BAD_REQUEST) throw e
-            // 有的中转不认识缓存标记。去掉再试一次，行就记住这个地址；还是不行说明另有原因，报最初的错
-            val plain = try { open(request, caching = false) } catch (_: ModelException) { throw e }
-            refusesCacheMarks += config.baseUrl.orEmpty()
-            plain
-        }
+        val response = openAdapting(request)
         val onCancel = job.invokeOnCompletion { cause -> if (cause != null) runCatching { response.close() } }
         try {
             val acc = StreamAccumulator()
@@ -111,6 +103,29 @@ class AnthropicModelProvider(
 
     /** 走的不是官方地址。 */
     private val relayed = !config.baseUrl.isNullOrBlank() && "api.anthropic.com" !in config.baseUrl
+
+    /** 先按最合适的方式发；服务不接受其中某一项时，去掉那一项再试，并记到应用重启。 */
+    private fun openAdapting(request: ModelRequest): StreamResponse<RawMessageStreamEvent> {
+        val model = "${config.baseUrl.orEmpty()} ${request.model}"
+        // 思考也算在回复上限里，给少了会还没说完就被截断。调用方特意给得很小的（比如测试连接）照原样
+        val roomy = request.maxTokens in ORDINARY_OUTPUT_TOKENS until ROOMY_OUTPUT_TOKENS && model !in lowOutputLimit
+        val sent = if (roomy) request.copy(maxTokens = ROOMY_OUTPUT_TOKENS) else request
+        val caching = request.worthCaching && config.baseUrl.orEmpty() !in refusesCacheMarks
+        try {
+            return open(sent, caching)
+        } catch (e: ModelException) {
+            if (e.kind != ModelException.Kind.BAD_REQUEST) throw e
+            if (roomy && "max_tokens" in e.message.orEmpty()) {
+                lowOutputLimit += model
+                return openAdapting(request)
+            }
+            if (!caching || !relayed) throw e
+            // 有的中转不认识缓存标记。去掉再试一次，行就记住这个地址；还是不行说明另有原因，报最初的错
+            val plain = try { open(sent, caching = false) } catch (_: ModelException) { throw e }
+            refusesCacheMarks += config.baseUrl.orEmpty()
+            return plain
+        }
+    }
 
     private fun open(request: ModelRequest, caching: Boolean): StreamResponse<RawMessageStreamEvent> {
         val params = try {
@@ -267,11 +282,17 @@ class AnthropicModelProvider(
         else -> JsonPrimitive(value.toString())
     }
 
-    private companion object {
+    internal companion object {
+        /** 这里的 request 是整个回复的总时长，长回复要好几分钟；真断了靠 read（两段数据之间的间隔）发现。 */
+        val TIMEOUT: Timeout = Timeout.builder().read(Duration.ofMinutes(5)).request(Duration.ofMinutes(30)).build()
+        private const val ORDINARY_OUTPUT_TOKENS = 4_096
+        private const val ROOMY_OUTPUT_TOKENS = 25_000
+        /** 试过、确认接受不了大上限的「地址 + 模型」。 */
+        private val lowOutputLimit: MutableSet<String> = ConcurrentHashMap.newKeySet()
         /** 默认有效期 5 分钟，每次读到都会重新计时；任务的步与步之间远小于这个间隔。 */
-        val CACHE: CacheControlEphemeral = CacheControlEphemeral.builder().build()
+        private val CACHE: CacheControlEphemeral = CacheControlEphemeral.builder().build()
         /** 试过、确认不认识缓存标记的中转地址。只记在内存里，重启后会再试一次。 */
-        val refusesCacheMarks: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        private val refusesCacheMarks: MutableSet<String> = ConcurrentHashMap.newKeySet()
     }
 }
 
