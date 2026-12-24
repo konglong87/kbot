@@ -77,7 +77,7 @@ class AnthropicModelProvider(
     }
 
     override fun stream(request: ModelRequest): Flow<ModelStreamEvent> = flow {
-        val caching = request.worthCaching && config.baseUrl !in refusesCacheMarks
+        val caching = request.worthCaching && config.baseUrl.orEmpty() !in refusesCacheMarks
         val job = currentCoroutineContext().job
         val response = try {
             open(request, caching)

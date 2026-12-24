@@ -311,4 +311,14 @@ class AnthropicModelProviderTest {
         server.enqueue(stream(cached, textStart(0), textDelta(0, "好"), stop(0), messageDelta("end_turn", 7), messageStop))
         assertEquals(Usage(1000, 7, cacheReadTokens = 900, cacheWriteTokens = 75), completed(collect(step)).usage)
     }
+
+    @Test
+    fun `地址留空用官方地址时，带工具的请求也能发出去`() {
+        // 不真的连官方：把客户端指到本机假服务，但配置里的地址是空的
+        val client = com.anthropic.client.okhttp.AnthropicOkHttpClient.builder().apiKey("k").baseUrl(server.url("/").toString().trimEnd('/')).maxRetries(0).build()
+        val official = AnthropicModelProvider(ProviderConfig(ProviderKind.ANTHROPIC, "k", null, "m"), client)
+        server.enqueue(done)
+        assertEquals("好", completed(runBlocking { official.stream(step).toList() }).message.text)
+        assertEquals(3, marks(server.takeRequest().body.readUtf8()))
+    }
 }
