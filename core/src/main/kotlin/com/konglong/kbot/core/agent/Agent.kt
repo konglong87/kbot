@@ -27,6 +27,8 @@ data class AgentRunInput(
     val tools: ToolRegistry,
     val toolContext: ToolContext,
     val limits: AgentLimits = AgentLimits(),
+    /** [systemPrompt] 开头多少个字符是每轮都不变的。 */
+    val stablePromptLength: Int = 0,
 )
 
 /** 循环在运行中产出的东西。新消息必须按顺序回调，调用方负责落库和发事件。 */

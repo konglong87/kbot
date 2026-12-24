@@ -6,19 +6,16 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** 拼系统提示词：bot 的人设和语气，加上通用做法；能操作手机时再加上操作手机的注意事项。 */
+/** 拼系统提示词：bot 的人设和语气，加上通用做法；能操作手机时再加上操作手机的注意事项。同一个会话里每轮都一样。 */
 internal object SystemPrompts {
     fun build(
         bot: BotConfig,
         displayMode: DisplayMode,
         canOperatePhone: Boolean,
-        nowMillis: Long,
-        zone: ZoneId = ZoneId.systemDefault(),
     ): String = buildString {
         append("你是「").append(bot.name).append("」，住在用户手机里的助手。\n")
         if (bot.persona.isNotBlank()) append("\n你的人设：\n").append(bot.persona.trim()).append('\n')
         if (bot.tone.isNotBlank()) append("\n说话的语气：").append(bot.tone.trim()).append('\n')
-        append("\n现在是 ").append(formatTime(nowMillis, zone)).append("。\n")
         append(
             """
 
@@ -51,6 +48,9 @@ internal object SystemPrompts {
             }
         }
     }.trimEnd()
+
+    /** 每一轮都不同，要放在系统提示词最后，不能夹在 [build] 的内容中间。 */
+    fun now(nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()) = "现在是 ${formatTime(nowMillis, zone)}。"
 
     private fun formatTime(millis: Long, zone: ZoneId): String =
         DateTimeFormatter.ofPattern("yyyy年M月d日 EEEE HH:mm", Locale.CHINA).format(Instant.ofEpochMilli(millis).atZone(zone))

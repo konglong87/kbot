@@ -41,6 +41,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -139,7 +140,44 @@ class OpenAiCompatibleProvider(
 
     // ---- 请求翻译 ----
 
+    /** 怎么请这家服务缓存提示词。多数服务自动缓存，不需要也不一定认识额外参数，所以只对确定支持的地址和模型加。 */
+    private enum class CacheStyle { AUTOMATIC, SESSION_KEY, MARK_SYSTEM, MARK_ALL }
+
+    private val host = config.baseUrl?.toHttpUrlOrNull()?.host
+
+    private fun cacheStyle(request: ModelRequest): CacheStyle = when {
+        !request.worthCaching -> CacheStyle.AUTOMATIC
+        host == "api.openai.com" && !routesByItself(request.model) -> CacheStyle.SESSION_KEY
+        host == "openrouter.ai" && request.model.startsWith("anthropic/") -> CacheStyle.MARK_ALL
+        host == "openrouter.ai" && request.model.startsWith("qwen/") -> CacheStyle.MARK_SYSTEM
+        else -> CacheStyle.AUTOMATIC
+    }
+
+    /** GPT-5.6 起不再靠会话标识来提高命中率。 */
+    private fun routesByItself(model: String): Boolean {
+        val (major, minor) = Regex("^gpt-(\\d+)(?:\\.(\\d+))?").find(model)?.destructured ?: return false
+        return major.toInt() > 5 || (major.toInt() == 5 && (minor.toIntOrNull() ?: 0) >= 6)
+    }
+
+    private fun systemMessage(request: ModelRequest, style: CacheStyle): JsonObject = buildJsonObject {
+        put("role", "system")
+        val cut = request.stableSystemLength.coerceIn(0, request.system.length)
+        if ((style != CacheStyle.MARK_ALL && style != CacheStyle.MARK_SYSTEM) || cut == 0) {
+            put("content", request.system)
+            return@buildJsonObject
+        }
+        putJsonArray("content") {
+            add(buildJsonObject { put("type", "text"); put("text", request.system.substring(0, cut)); put("cache_control", EPHEMERAL) })
+            val rest = request.system.substring(cut)
+            if (rest.isNotBlank()) add(buildJsonObject { put("type", "text"); put("text", rest) })
+        }
+    }
+
     internal fun buildRequestBody(request: ModelRequest): JsonObject = buildJsonObject {
+        val style = cacheStyle(request)
+        if (style == CacheStyle.SESSION_KEY) request.cacheKey?.let { put("prompt_cache_key", it) }
+        // 由 OpenRouter 自动标在对话最后一块上，只有 Claude 模型支持
+        if (style == CacheStyle.MARK_ALL) put("cache_control", EPHEMERAL)
         put("model", request.model)
         put("stream", true)
         putJsonObject("stream_options") { put("include_usage", true) }
@@ -147,7 +185,7 @@ class OpenAiCompatibleProvider(
         request.temperature?.let { put("temperature", it) }
         putJsonArray("messages") {
             if (request.system.isNotBlank()) {
-                add(buildJsonObject { put("role", "system"); put("content", request.system) })
+                add(systemMessage(request, style))
             }
             request.messages.forEach { m -> toWireMessages(m).forEach { add(it) } }
         }
@@ -240,6 +278,7 @@ class OpenAiCompatibleProvider(
     }
 
     companion object {
+        private val EPHEMERAL = buildJsonObject { put("type", "ephemeral") }
         private const val MAX_ERROR_BYTES = 4096L
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
@@ -345,7 +384,14 @@ internal class ChunkAccumulator {
         val u = chunk["usage"] as? JsonObject ?: return null
         val input = (u["prompt_tokens"] as? JsonPrimitive)?.longOrNull ?: 0
         val output = (u["completion_tokens"] as? JsonPrimitive)?.longOrNull ?: 0
-        return Usage(input, output)
+        // 各家字段名不同：多数放在 prompt_tokens_details 里，DeepSeek 直接放在外层
+        val details = u["prompt_tokens_details"] as? JsonObject
+        fun count(from: JsonObject?, vararg names: String) = names.firstNotNullOfOrNull { (from?.get(it) as? JsonPrimitive)?.longOrNull }
+        return Usage(
+            input, output,
+            cacheReadTokens = count(details, "cached_tokens") ?: count(u, "prompt_cache_hit_tokens"),
+            cacheWriteTokens = count(details, "cache_write_tokens", "cache_creation_input_tokens"),
+        )
     }
 
     /**

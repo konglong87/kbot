@@ -214,23 +214,25 @@ class DefaultSessionRuntime(
             bot = bot,
             displayMode = session.displayMode,
             canOperatePhone = toolSet.all.any { it.spec.group == ToolGroups.PHONE },
-            nowMillis = clock(),
         )
-        val extras = contributors.mapNotNull { c ->
+        suspend fun collect(part: suspend (PromptContributor) -> String?) = contributors.mapNotNull { c ->
             try {
-                c.contribute(bot, session, history)?.trim()?.takeIf { it.isNotEmpty() }
+                part(c)?.trim()?.takeIf { it.isNotEmpty() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 null
             }
         }
-        val prompt = if (extras.isEmpty()) basePrompt else basePrompt.trimEnd() + "\n\n" + extras.joinToString("\n\n")
+        // 每轮都一样的在前，时间和记忆在后：模型服务按开头一致的长度来缓存，中间变一个字，后面就全白存了
+        val stable = (listOf(basePrompt.trimEnd()) + collect { it.contributeStable(bot, session) }).joinToString("\n\n") + "\n\n"
+        val changing = (listOf(SystemPrompts.now(clock())) + collect { it.contribute(bot, session, history) }).joinToString("\n\n")
         val input = AgentRunInput(
             sessionId = sessionId,
             bot = bot,
             model = model,
-            systemPrompt = prompt,
+            systemPrompt = stable + changing,
+            stablePromptLength = stable.length,
             history = history,
             tools = toolSet,
             toolContext = SessionToolContext(sessionId, bot.id, session.displayMode, run),

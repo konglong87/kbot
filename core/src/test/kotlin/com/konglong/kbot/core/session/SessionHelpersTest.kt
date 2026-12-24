@@ -60,25 +60,26 @@ class SessionHelpersTest {
 
     @Test
     fun `系统提示词包含人设语气和时间`() {
-        val prompt = SystemPrompts.build(testBot(), DisplayMode.MAIN, canOperatePhone = true, nowMillis = 0, zone = ZoneId.of("Asia/Shanghai"))
+        val prompt = SystemPrompts.build(testBot(), DisplayMode.MAIN, canOperatePhone = true)
         assertTrue(prompt.contains("「小可」"))
         assertTrue(prompt.contains("你是一个爱帮忙的小助手"))
         assertTrue(prompt.contains("轻松随和"))
-        assertTrue(prompt.contains("1970年1月1日"))
+        assertFalse(prompt.contains("现在是"), "时间每轮都变，不能混在里面")
+        assertTrue(SystemPrompts.now(0, ZoneId.of("Asia/Shanghai")).contains("1970年1月1日"))
         assertTrue(prompt.contains("主屏"))
         assertFalse(prompt.contains("后台虚拟屏"))
     }
 
     @Test
     fun `虚拟屏模式提示在后台操作`() {
-        val prompt = SystemPrompts.build(testBot(), DisplayMode.VIRTUAL, canOperatePhone = true, nowMillis = 0)
+        val prompt = SystemPrompts.build(testBot(), DisplayMode.VIRTUAL, canOperatePhone = true)
         assertTrue(prompt.contains("后台虚拟屏"))
     }
 
     @Test
     fun `没有手机工具时没有操作手机的段落，人设为空也不留空行标题`() {
         val bot = testBot().copy(persona = "", tone = "")
-        val prompt = SystemPrompts.build(bot, DisplayMode.MAIN, canOperatePhone = false, nowMillis = 0)
+        val prompt = SystemPrompts.build(bot, DisplayMode.MAIN, canOperatePhone = false)
         assertFalse(prompt.contains("操作手机"))
         assertFalse(prompt.contains("你的人设"))
         assertFalse(prompt.contains("说话的语气"))

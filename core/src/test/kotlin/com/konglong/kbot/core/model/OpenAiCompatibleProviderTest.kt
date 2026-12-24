@@ -273,4 +273,59 @@ class OpenAiCompatibleProviderTest {
         assertIs<ModelStreamEvent.TextDelta>(first)
         assertTrue(seconds < 5, "取消太慢：$seconds 秒")
     }
+
+    // ---- 提示词缓存 ----
+
+    private fun wire(url: String, model: String, tools: Boolean = true) = OpenAiCompatibleProvider(
+        ProviderConfig(ProviderKind.OPENAI_COMPATIBLE, "k", url, "m"),
+    ).buildRequestBody(
+        ModelRequest(
+            model, "人设和规则现在是十点", listOf(ChatMessage.user("hi")),
+            tools = if (tools) listOf(ToolSpec("tap", "点", JsonObject(emptyMap()), "phone")) else emptyList(),
+            stableSystemLength = 5, cacheKey = "abc",
+        ),
+    )
+    private fun system(body: JsonObject) = body["messages"]!!.jsonArray.first().jsonObject["content"]!!
+
+    @Test
+    fun `不确定支不支持的服务不加任何额外参数`() {
+        for (url in listOf("https://open.bigmodel.cn/api/paas/v4", "https://api.deepseek.com/v1", "https://example.com/v1", "https://api.openai.com.evil.example/v1")) {
+            val body = wire(url, "anthropic/claude")
+            assertEquals("人设和规则现在是十点", system(body).jsonPrimitive.content, url)
+            assertTrue("cache" !in body.toString(), url)
+        }
+        assertTrue("cache" !in wire("https://openrouter.ai/api/v1", "openrouter/free").toString())
+    }
+
+    @Test
+    fun `OpenAI 官方只对需要的模型带会话标识`() {
+        val url = "https://api.openai.com/v1"
+        for (model in listOf("gpt-5.5", "gpt-5", "gpt-4o", "o3")) assertEquals("abc", wire(url, model)["prompt_cache_key"]?.jsonPrimitive?.content, model)
+        for (model in listOf("gpt-5.6", "gpt-5.6-mini", "gpt-6")) assertTrue("prompt_cache_key" !in wire(url, model), model)
+        assertTrue("prompt_cache_key" !in wire(url, "gpt-5", tools = false))
+    }
+
+    @Test
+    fun `OpenRouter 上的 Claude 和千问标出不变的提示词，Claude 再标对话`() {
+        val url = "https://openrouter.ai/api/v1"
+        for ((model, whole) in listOf("anthropic/claude-opus-5.5" to true, "qwen/qwen3.8-max" to false)) {
+            val body = wire(url, model)
+            val parts = system(body).jsonArray.map { it.jsonObject }
+            assertEquals(listOf("人设和规则", "现在是十点"), parts.map { it["text"]!!.jsonPrimitive.content })
+            assertEquals(listOf(true, false), parts.map { "cache_control" in it })
+            assertEquals(whole, "cache_control" in body, model)
+        }
+    }
+
+    @Test
+    fun `各家不同的命中字段都认得`() {
+        fun usage(extra: String): Usage {
+            server.enqueue(sse(chunk("{\"content\":\"好\"}", finish = "stop"), "{\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":2$extra}}"))
+            return completed(collect()).usage
+        }
+        assertEquals(Usage(100, 2), usage(""))
+        assertEquals(Usage(100, 2, 80, null), usage(",\"prompt_tokens_details\":{\"cached_tokens\":80}"))
+        assertEquals(Usage(100, 2, 0, 90), usage(",\"prompt_tokens_details\":{\"cached_tokens\":0,\"cache_creation_input_tokens\":90}"))
+        assertEquals(Usage(100, 2, 64, null), usage(",\"prompt_cache_hit_tokens\":64,\"prompt_cache_miss_tokens\":36"))
+    }
 }

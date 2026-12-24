@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 
 /**
  * 智能体循环：流式调模型 → 顺序执行工具 → 把结果合成一条 USER 消息喂回去。
@@ -61,6 +62,8 @@ class DefaultAgentRunner(
         var step = 0
         var lastFingerprint: String? = null
         var repeats = 0
+        var policy = trimPolicy
+        val cacheKey = anonymous(input.sessionId)
 
         while (true) {
             if (step >= limits.maxSteps) {
@@ -69,22 +72,38 @@ class DefaultAgentRunner(
             step++
             listener.onStep(step, limits.maxSteps)
 
-            val request = ModelRequest(
-                model = input.model,
-                system = input.systemPrompt,
-                messages = ContextTrimmer.trim(history.toList(), trimPolicy),
-                tools = specs,
-                maxTokens = limits.maxTokens,
-            )
             val sentAt = clock()
             var firstOutputAt: Long? = null
+            suspend fun ask(messages: List<ChatMessage>) = callWithRetry(
+                provider,
+                ModelRequest(
+                    model = input.model,
+                    system = input.systemPrompt,
+                    messages = messages,
+                    tools = specs,
+                    maxTokens = limits.maxTokens,
+                    stableSystemLength = input.stablePromptLength,
+                    cacheKey = cacheKey,
+                ),
+                limits.maxRetries,
+                listener,
+            ) { if (firstOutputAt == null) firstOutputAt = clock() }
+
             val response = try {
-                callWithRetry(provider, request, limits.maxRetries, listener) { if (firstOutputAt == null) firstOutputAt = clock() }
+                val messages = ContextTrimmer.trim(history.toList(), policy)
+                try {
+                    ask(messages)
+                } catch (e: ModelException) {
+                    // 为了让缓存能复用，平时会多留几屏；这个模型放不下，就改成一超过立刻压，再试一次
+                    val shorter = ContextTrimmer.trim(history.toList(), policy.tight())
+                    if (e.kind != ModelException.Kind.CONTEXT_TOO_LONG || shorter == messages) throw e
+                    policy = policy.tight()
+                    ask(shorter)
+                }
             } catch (e: ModelException) {
                 return AgentOutcome.Failed(e)
             }
-
-            val asked = StepTiming(step, firstOutputAt?.let { it - sentAt }, clock() - sentAt)
+            val asked = StepTiming(step, firstOutputAt?.let { it - sentAt }, clock() - sentAt, usage = response.usage)
 
             val truncated = response.stopReason == StopReason.MAX_TOKENS || response.stopReason == StopReason.REFUSAL
             // 回复被截断或被拒绝时，里面的工具调用可能不完整，不能留在对话里（没人给它回结果）。
@@ -131,6 +150,10 @@ class DefaultAgentRunner(
             }
         }
     }
+
+    /** 会话编号只在本机有意义，发出去的是它的摘要。 */
+    private fun anonymous(sessionId: String) = MessageDigest.getInstance("SHA-256").digest("kbot:$sessionId".toByteArray())
+        .take(16).joinToString("") { "%02x".format(it) }
 
     // ---- 模型调用与重试 ----
 

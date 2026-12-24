@@ -3,9 +3,12 @@ package com.konglong.kbot.core.agent
 import com.konglong.kbot.core.confirm.ConfirmationGate
 import com.konglong.kbot.core.model.ChatMessage
 import com.konglong.kbot.core.model.ContentBlock
+import com.konglong.kbot.core.model.ModelException
 import com.konglong.kbot.core.model.Role
 import com.konglong.kbot.core.screen.ScreenController
 import com.konglong.kbot.core.testsupport.FakeTool
+import com.konglong.kbot.core.testsupport.FunctionProvider
+import com.konglong.kbot.core.testsupport.failWith
 import com.konglong.kbot.core.testsupport.reply
 import com.konglong.kbot.core.testsupport.scriptedProvider
 import com.konglong.kbot.core.testsupport.testBot
@@ -21,6 +24,9 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ContextTrimmerTest {
+    /** 一超过就压，不攒。下面大部分用例只关心压成什么样，不关心什么时候压。 */
+    private val now = ContextTrimPolicy().tight()
+
     private fun screen(n: Int, lines: Int = 30) = buildString {
         append("屏幕 1080x2400，应用 com.example.app$n，共 $lines 个有效控件")
         for (i in 1..lines) append("\n#$i 按钮 \"第 $n 屏的按钮 $i\" @100,${i * 10}")
@@ -56,7 +62,7 @@ class ContextTrimmerTest {
 
     @Test
     fun `整屏文字只保留最近两份，更早的压成一行并留下屏幕概况`() {
-        val trimmed = ContextTrimmer.trim(history(5))
+        val trimmed = ContextTrimmer.trim(history(5), now)
         val texts = resultTexts(trimmed)
         assertEquals(5, texts.size)
         for (i in 0..2) {
@@ -75,7 +81,7 @@ class ContextTrimmerTest {
             add(ChatMessage.user("开始"))
             for (n in 1..4) addAll(round("a$n", listOf(ContentBlock.Text(action(n)))))
         }
-        val texts = resultTexts(ContextTrimmer.trim(messages))
+        val texts = resultTexts(ContextTrimmer.trim(messages, now))
         assertTrue(texts[0].startsWith("点击「设置」 已执行。\n\n当前屏幕：\n（较早的屏幕内容已省略"))
         assertFalse(texts[1].contains("按钮"))
         assertEquals(action(3), texts[2])
@@ -88,7 +94,7 @@ class ContextTrimmerTest {
             add(ChatMessage.user("看看"))
             for (n in 1..4) addAll(round("s$n", listOf(ContentBlock.Text("截屏，尺寸 1080x2400。"), image(n))))
         }
-        val trimmed = ContextTrimmer.trim(messages)
+        val trimmed = ContextTrimmer.trim(messages, now)
         assertEquals(listOf("base64-of-shot-3", "base64-of-shot-4"), images(trimmed).map { it.base64 })
         val texts = resultTexts(trimmed)
         assertEquals("截屏，尺寸 1080x2400。${ContextTrimmer.IMAGE_OMITTED}", texts[0])
@@ -98,7 +104,7 @@ class ContextTrimmerTest {
 
     @Test
     fun `名额按图片和整屏文字各算各的`() {
-        val trimmed = ContextTrimmer.trim(history(4, withImages = true))
+        val trimmed = ContextTrimmer.trim(history(4, withImages = true), now)
         assertEquals(2, images(trimmed).size)
         assertEquals(2, resultTexts(trimmed).count { it.contains("按钮") })
     }
@@ -106,7 +112,7 @@ class ContextTrimmerTest {
     @Test
     fun `工具调用和结果仍然一一对应，消息条数和角色不变，调用本身不动`() {
         val original = history(6, withImages = true)
-        val trimmed = ContextTrimmer.trim(original)
+        val trimmed = ContextTrimmer.trim(original, now)
         assertEquals(original.size, trimmed.size)
         assertEquals(original.map { it.role }, trimmed.map { it.role })
         val callIds = trimmed.flatMap { it.toolUses }.map { it.id }
@@ -127,7 +133,7 @@ class ContextTrimmerTest {
             ChatMessage(Role.ASSISTANT, listOf(ContentBlock.ToolUse("a", "t", kotlinx.serialization.json.JsonObject(emptyMap())), ContentBlock.ToolUse("b", "t", kotlinx.serialization.json.JsonObject(emptyMap())))),
             ChatMessage(Role.USER, listOf(ContentBlock.ToolResult("a", listOf(ContentBlock.Text(screen(1)))), ContentBlock.ToolResult("b", listOf(ContentBlock.Text("失败"), image(1)), isError = true))),
         ) + history(3).drop(1)
-        val trimmed = ContextTrimmer.trim(messages, ContextTrimPolicy(keepImages = 0, keepScreens = 1))
+        val trimmed = ContextTrimmer.trim(messages, now.copy(keepImages = 0, keepScreens = 1))
         val results = trimmed[2].content.filterIsInstance<ContentBlock.ToolResult>()
         assertEquals(listOf("a", "b"), results.map { it.toolUseId })
         assertTrue(results[1].isError)
@@ -138,7 +144,7 @@ class ContextTrimmerTest {
     fun `用户自己发的图片和文字不动，只裁工具结果`() {
         val userImage = ChatMessage(Role.USER, listOf(ContentBlock.Text("看这张图"), image(99)))
         val messages = listOf(userImage) + history(5, withImages = true).drop(1)
-        val trimmed = ContextTrimmer.trim(messages)
+        val trimmed = ContextTrimmer.trim(messages, now)
         assertEquals(userImage, trimmed[0])
     }
 
@@ -146,14 +152,14 @@ class ContextTrimmerTest {
     fun `正文很短的读屏结果不压`() {
         val short = "屏幕 1080x2400，应用 com.x，共 2 个有效控件\n#1 按钮 \"确定\" @1,1\n#2 按钮 \"取消\" @2,2"
         val messages = listOf(ChatMessage.user("x")) + (1..4).flatMap { round("t$it", listOf(ContentBlock.Text(short))) }
-        val trimmed = ContextTrimmer.trim(messages)
+        val trimmed = ContextTrimmer.trim(messages, now)
         assertEquals(messages, trimmed)
     }
 
     @Test
     fun `没有要裁的东西时原样返回同一个列表，空列表也行`() {
         val h = history(2)
-        assertSame(h, ContextTrimmer.trim(h))
+        assertSame(h, ContextTrimmer.trim(h, now))
         assertEquals(emptyList(), ContextTrimmer.trim(emptyList()))
     }
 
@@ -161,16 +167,27 @@ class ContextTrimmerTest {
     fun `不修改传进来的列表和消息，裁两次和裁一次结果一样`() {
         val original = history(6, withImages = true)
         val snapshot = original.toList()
-        val once = ContextTrimmer.trim(original)
+        val once = ContextTrimmer.trim(original, now)
         assertEquals(snapshot, original)
-        assertEquals(once, ContextTrimmer.trim(once))
+        assertEquals(once, ContextTrimmer.trim(once, now))
     }
 
     @Test
     fun `名额设成零就全部压缩`() {
-        val trimmed = ContextTrimmer.trim(history(3, withImages = true), ContextTrimPolicy(keepImages = 0, keepScreens = 0))
+        val trimmed = ContextTrimmer.trim(history(3, withImages = true), now.copy(keepImages = 0, keepScreens = 0))
         assertEquals(0, images(trimmed).size)
         assertTrue(resultTexts(trimmed).none { it.contains("按钮") })
+    }
+
+    @Test
+    fun `攒够一批才压，两次压缩之间前面的内容一个字都不变`() {
+        fun full(n: Int) = resultTexts(ContextTrimmer.trim(history(n))).count { it.contains("按钮") }
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 2, 3, 4, 5, 6, 2), (1..12).map(::full))
+        for (n in 1..20) {
+            val before = ContextTrimmer.trim(history(n))
+            val after = ContextTrimmer.trim(history(n + 1))
+            if (full(n + 1) > full(n)) assertEquals(before, after.take(before.size), "第 $n 屏")
+        }
     }
 
     // ---- 接到智能体循环里 ----
@@ -196,7 +213,7 @@ class ContextTrimmerTest {
             reply("做完了"),
         )
         val rec = Recorder()
-        val outcome = DefaultAgentRunner(sleep = {}).run(
+        val outcome = DefaultAgentRunner(sleep = {}, trimPolicy = now).run(
             provider,
             AgentRunInput("s1", testBot(), "m", "系统", listOf(ChatMessage.user("开始")), ToolRegistry(listOf(tool)), ctx, AgentLimits(maxStepsWithoutProgress = 0)),
             rec,
@@ -223,11 +240,34 @@ class ContextTrimmerTest {
             *(1..4).map { reply("", listOf(toolUse("t$it", "read_screen"))) }.toTypedArray(),
             reply("好了"),
         )
-        DefaultAgentRunner(sleep = {}, trimPolicy = ContextTrimPolicy(keepImages = 1)).run(
+        DefaultAgentRunner(sleep = {}, trimPolicy = now.copy(keepImages = 1)).run(
             provider,
             AgentRunInput("s1", testBot(), "m", "系统", listOf(ChatMessage.user("开始")), ToolRegistry(listOf(tool)), ctx, AgentLimits(maxStepsWithoutProgress = 0)),
             Recorder(),
         )
         assertEquals(listOf("base64-of-shot-4"), images(provider.requests.last().messages).map { it.base64 })
+    }
+
+    @Test
+    fun `上下文放不下时压紧再试一次，之后也一直压紧`() = runTest {
+        var n = 0
+        val tool = FakeTool("read_screen") { _, _ -> n++; ToolResult(listOf(ContentBlock.Text(screen(n)))) }
+        val sizes = mutableListOf<Int>()
+        val provider = FunctionProvider { request ->
+            val full = resultTexts(request.messages).count { it.contains("按钮") }
+            sizes += full
+            when {
+                full > 3 -> failWith(ModelException.Kind.CONTEXT_TOO_LONG)
+                n < 6 -> reply("", listOf(toolUse("t$n", "read_screen")))
+                else -> reply("好了")
+            }
+        }
+        val outcome = DefaultAgentRunner(sleep = {}).run(
+            provider,
+            AgentRunInput("s1", testBot(), "m", "系统", listOf(ChatMessage.user("开始")), ToolRegistry(listOf(tool)), ctx, AgentLimits(maxStepsWithoutProgress = 0)),
+            Recorder(),
+        )
+        assertEquals(AgentOutcome.Finished, outcome)
+        assertEquals(listOf(0, 1, 2, 3, 4, 2, 2, 2), sizes)
     }
 }

@@ -141,12 +141,12 @@ class SkillPromptContributorTest {
 
     @Test
     fun `没挂技能返回 null`() = runTest {
-        assertNull(SkillPromptContributor(repo).contribute(botWith(skills = emptySet()), session, emptyList()))
+        assertNull(SkillPromptContributor(repo).contributeStable(botWith(skills = emptySet()), session))
     }
 
     @Test
     fun `挂了技能列出名字和一行简介，并说明用工具读全文`() = runTest {
-        val out = assertNotNull(SkillPromptContributor(repo).contribute(botWith(skills = setOf("s1", "s2")), session, emptyList()))
+        val out = assertNotNull(SkillPromptContributor(repo).contributeStable(botWith(skills = setOf("s1", "s2")), session))
         assertTrue(out.contains("- 查电池：看电池健康"))
         assertTrue(out.contains("- 整理待办：拆成 清单"))
         assertTrue(out.contains(SkillTools.READ_SKILL))
@@ -155,11 +155,11 @@ class SkillPromptContributorTest {
 
     @Test
     fun `没打开技能工具组时不提技能，免得模型去调不存在的工具`() = runTest {
-        assertNull(SkillPromptContributor(repo).contribute(botWith(skills = setOf("s1"), groups = emptySet()), session, emptyList()))
+        assertNull(SkillPromptContributor(repo).contributeStable(botWith(skills = setOf("s1"), groups = emptySet()), session))
     }
 
     @Test
     fun `挂着的技能都已被删掉返回 null`() = runTest {
-        assertNull(SkillPromptContributor(repo).contribute(botWith(skills = setOf("gone")), session, emptyList()))
+        assertNull(SkillPromptContributor(repo).contributeStable(botWith(skills = setOf("gone")), session))
     }
 }

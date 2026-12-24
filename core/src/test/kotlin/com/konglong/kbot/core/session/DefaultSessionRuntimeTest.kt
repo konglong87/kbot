@@ -58,6 +58,9 @@ class DefaultSessionRuntimeTest {
         virtualHost: FakeVirtualDisplayHost? = null,
         bot: com.konglong.kbot.core.bot.BotConfig? = testBot(),
         hasKey: Boolean = true,
+        clock: () -> Long = { 1_000L },
+        contributors: List<PromptContributor> = emptyList(),
+        trace: (String) -> Unit = {},
     ) {
         val bots = InMemoryBots()
         val sessions = InMemorySessions()
@@ -86,7 +89,9 @@ class DefaultSessionRuntimeTest {
                 events = bus, arbiter = arbiter, screens = screens,
                 virtualDisplays = virtualHost,
                 limits = limits,
-                clock = { 1_000L },
+                clock = clock,
+                contributors = contributors,
+                trace = trace,
             )
             if (bot != null) kotlinx.coroutines.runBlocking { bots.upsert(bot) }
         }
@@ -151,6 +156,40 @@ class DefaultSessionRuntimeTest {
         assertEquals(listOf("你好，我是小可"), env.eventsOf<KbotEvent.TextDelta>().map { it.text })
         assertEquals(2, env.eventsOf<KbotEvent.MessageAppended>().size)
         assertEquals(1, env.eventsOf<KbotEvent.Progress>().first().step)
+    }
+
+    @Test
+    fun `时间和记忆变了，系统提示词开头那段仍然一个字不差`() = runTest {
+        var now = 0L
+        val memory = object : PromptContributor {
+            override suspend fun contributeStable(bot: com.konglong.kbot.core.bot.BotConfig, session: Session) = "怎么记东西"
+            override suspend fun contribute(bot: com.konglong.kbot.core.bot.BotConfig, session: Session, history: List<ChatMessage>) = "记忆 $now"
+        }
+        val logs = mutableListOf<String>()
+        val env = Env(this, tools = listOf(FakeTool("tap", "phone")), clock = { now }, contributors = listOf(memory), trace = logs::add)
+        val model = toolCallThenDone()
+        env.model = model
+        val s = env.newSession()
+        for (turn in 1..2) {
+            now = turn * 3_600_000L
+            env.runtime.send(s.id, UserTurn("第 $turn 句"))
+            env.awaitState(s.id, SessionState.COMPLETED)
+        }
+        // 同一轮的两步：系统提示词完全一样，对话只往后长
+        val (first, second) = model.requests
+        assertEquals(first.system, second.system)
+        assertEquals(first.messages, second.messages.take(first.messages.size))
+        // 两轮之间：开头一样，变的都在后面
+        val later = model.requests.last()
+        assertTrue(first.stableSystemLength > 100)
+        assertEquals(first.system.take(first.stableSystemLength), later.system.take(later.stableSystemLength))
+        assertTrue(first.system != later.system)
+        assertTrue("怎么记东西" in first.system.take(first.stableSystemLength))
+        for (changing in listOf("现在是", "记忆 3600000")) assertTrue(changing in first.system.drop(first.stableSystemLength), changing)
+        // 同一个会话的标识不变，而且看不出会话编号
+        assertEquals(1, model.requests.map { it.cacheKey }.distinct().size)
+        assertTrue(s.id !in first.cacheKey!!)
+        assertTrue(logs.any { "cacheRead=null" in it })
     }
 
     @Test

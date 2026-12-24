@@ -103,7 +103,9 @@ private fun String.oneLine() = trim().replace(Regex("\\s+"), " ")
  * bot 没挂技能、或没打开技能工具组（读不了全文）时返回 null。
  */
 class SkillPromptContributor(private val repo: SkillRepository) : PromptContributor {
-    override suspend fun contribute(bot: BotConfig, session: Session, history: List<ChatMessage>): String? {
+    override suspend fun contribute(bot: BotConfig, session: Session, history: List<ChatMessage>): String? = null
+
+    override suspend fun contributeStable(bot: BotConfig, session: Session): String? {
         if (bot.skillIds.isEmpty() || ToolGroups.SKILLS !in bot.enabledToolGroups) return null
         val skills = repo.getAll(bot.skillIds)
         if (skills.isEmpty()) return null

@@ -3,11 +3,13 @@ package com.konglong.kbot.core.model.anthropic
 import com.anthropic.client.AnthropicClient
 import com.anthropic.client.okhttp.AnthropicOkHttpClient
 import com.anthropic.core.JsonValue
+import com.anthropic.core.http.StreamResponse
 import com.anthropic.errors.AnthropicIoException
 import com.anthropic.errors.AnthropicRetryableException
 import com.anthropic.errors.AnthropicServiceException
 import com.anthropic.errors.SseException
 import com.anthropic.models.messages.Base64ImageSource
+import com.anthropic.models.messages.CacheControlEphemeral
 import com.anthropic.models.messages.ContentBlockParam
 import com.anthropic.models.messages.ImageBlockParam
 import com.anthropic.models.messages.MessageCreateParams
@@ -51,6 +53,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 import com.anthropic.models.messages.StopReason as SdkStopReason
 
 /**
@@ -74,16 +77,16 @@ class AnthropicModelProvider(
     }
 
     override fun stream(request: ModelRequest): Flow<ModelStreamEvent> = flow {
-        val params = try {
-            buildParams(request)
-        } catch (e: Exception) {
-            throw ModelException(ModelException.Kind.BAD_REQUEST, "组装请求失败：${e.message}", cause = e)
-        }
+        val caching = request.worthCaching && config.baseUrl !in refusesCacheMarks
         val job = currentCoroutineContext().job
         val response = try {
-            client.messages().createStreaming(params)
-        } catch (e: Throwable) {
-            throw translate(e)
+            open(request, caching)
+        } catch (e: ModelException) {
+            if (!caching || !relayed || e.kind != ModelException.Kind.BAD_REQUEST) throw e
+            // 有的中转不认识缓存标记。去掉再试一次，行就记住这个地址；还是不行说明另有原因，报最初的错
+            val plain = try { open(request, caching = false) } catch (_: ModelException) { throw e }
+            refusesCacheMarks += config.baseUrl.orEmpty()
+            plain
         }
         val onCancel = job.invokeOnCompletion { cause -> if (cause != null) runCatching { response.close() } }
         try {
@@ -106,32 +109,66 @@ class AnthropicModelProvider(
         }
     }.flowOn(Dispatchers.IO)
 
+    /** 走的不是官方地址。 */
+    private val relayed = !config.baseUrl.isNullOrBlank() && "api.anthropic.com" !in config.baseUrl
+
+    private fun open(request: ModelRequest, caching: Boolean): StreamResponse<RawMessageStreamEvent> {
+        val params = try {
+            buildParams(request, caching)
+        } catch (e: Exception) {
+            throw ModelException(ModelException.Kind.BAD_REQUEST, "组装请求失败：${e.message}", cause = e)
+        }
+        return try {
+            client.messages().createStreaming(params)
+        } catch (e: Throwable) {
+            throw translate(e)
+        }
+    }
+
     // ---- 请求翻译 ----
 
-    internal fun buildParams(request: ModelRequest): MessageCreateParams {
+    /**
+     * [caching] 时加三处缓存标记：系统提示词里每轮不变的部分（工具说明排在它前面，一起缓存）、整段系统提示词、对话的最后一块。
+     * 对话每一步都往后长，下一步会读到上一步写下的那份。太短的内容服务端会忽略标记，不会报错。
+     */
+    internal fun buildParams(request: ModelRequest, caching: Boolean = false): MessageCreateParams {
         val builder = MessageCreateParams.builder()
             .model(request.model)
             .maxTokens(request.maxTokens.toLong())
-        if (request.system.isNotBlank()) builder.system(request.system)
-        request.messages.mapNotNull(::toMessageParam).forEach { builder.addMessage(it) }
+        if (request.system.isNotBlank()) {
+            if (caching) builder.systemOfTextBlockParams(cachedSystem(request)) else builder.system(request.system)
+        }
+        // 接口不接受空文本块
+        val sendable = request.messages
+            .map { m -> m.role to m.content.filterNot { it is ContentBlock.Text && it.text.isEmpty() } }
+            .filter { (_, blocks) -> blocks.isNotEmpty() }
+        sendable.forEachIndexed { i, (role, blocks) ->
+            val params = blocks.mapIndexed { j, block -> toBlockParam(block, mark = caching && i == sendable.lastIndex && j == blocks.lastIndex) }
+            builder.addMessage(
+                when (role) {
+                    Role.USER -> MessageParam.ofUserOfContentBlockParams(params)
+                    Role.ASSISTANT -> MessageParam.ofAssistantOfContentBlockParams(params)
+                },
+            )
+        }
         request.tools.forEach { builder.addTool(toTool(it)) }
         return builder.build()
     }
 
-    private fun toMessageParam(message: ChatMessage): MessageParam? {
-        val blocks = message.content.mapNotNull(::toBlockParam)
-        if (blocks.isEmpty()) return null
-        return when (message.role) {
-            Role.USER -> MessageParam.ofUserOfContentBlockParams(blocks)
-            Role.ASSISTANT -> MessageParam.ofAssistantOfContentBlockParams(blocks)
-        }
+    private fun cachedSystem(request: ModelRequest): List<TextBlockParam> {
+        val cut = request.stableSystemLength.coerceIn(0, request.system.length)
+        return listOf(request.system.substring(0, cut), request.system.substring(cut))
+            .filter { it.isNotBlank() }
+            .map { TextBlockParam.builder().text(it).cacheControl(CACHE).build() }
     }
 
-    private fun toBlockParam(block: ContentBlock): ContentBlockParam? = when (block) {
-        // 接口不接受空文本块。
-        is ContentBlock.Text ->
-            if (block.text.isEmpty()) null else ContentBlockParam.ofText(TextBlockParam.builder().text(block.text).build())
-        is ContentBlock.Image -> ContentBlockParam.ofImage(imageParam(block))
+    private fun toBlockParam(block: ContentBlock, mark: Boolean): ContentBlockParam = when (block) {
+        is ContentBlock.Text -> ContentBlockParam.ofText(
+            TextBlockParam.builder().text(block.text).apply { if (mark) cacheControl(CACHE) }.build(),
+        )
+        is ContentBlock.Image -> ContentBlockParam.ofImage(
+            ImageBlockParam.builder().source(base64Source(block)).apply { if (mark) cacheControl(CACHE) }.build(),
+        )
         is ContentBlock.ToolUse -> ContentBlockParam.ofToolUse(
             ToolUseBlockParam.builder()
                 .id(block.id)
@@ -141,13 +178,11 @@ class AnthropicModelProvider(
                         .putAllAdditionalProperties(block.input.mapValues { JsonValue.from(it.value.toPlain()) })
                         .build(),
                 )
+                .apply { if (mark) cacheControl(CACHE) }
                 .build(),
         )
-        is ContentBlock.ToolResult -> ContentBlockParam.ofToolResult(toolResultParam(block))
+        is ContentBlock.ToolResult -> ContentBlockParam.ofToolResult(toolResultParam(block, mark))
     }
-
-    private fun imageParam(block: ContentBlock.Image): ImageBlockParam =
-        ImageBlockParam.builder().source(base64Source(block)).build()
 
     private fun base64Source(block: ContentBlock.Image): Base64ImageSource =
         Base64ImageSource.builder()
@@ -155,8 +190,9 @@ class AnthropicModelProvider(
             .mediaType(Base64ImageSource.MediaType.of(block.mediaType))
             .build()
 
-    private fun toolResultParam(block: ContentBlock.ToolResult): ToolResultBlockParam {
+    private fun toolResultParam(block: ContentBlock.ToolResult, mark: Boolean): ToolResultBlockParam {
         val builder = ToolResultBlockParam.builder().toolUseId(block.toolUseId)
+        if (mark) builder.cacheControl(CACHE)
         if (block.isError) builder.isError(true)
         val parts = block.content.filter { (it is ContentBlock.Text && it.text.isNotEmpty()) || it is ContentBlock.Image }
         when {
@@ -229,6 +265,13 @@ class AnthropicModelProvider(
         is Number -> JsonPrimitive(value)
         else -> JsonPrimitive(value.toString())
     }
+
+    private companion object {
+        /** 默认有效期 5 分钟，每次读到都会重新计时；任务的步与步之间远小于这个间隔。 */
+        val CACHE: CacheControlEphemeral = CacheControlEphemeral.builder().build()
+        /** 试过、确认不认识缓存标记的中转地址。只记在内存里，重启后会再试一次。 */
+        val refusesCacheMarks: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    }
 }
 
 /** 把 SDK 的原始流事件攒成完整的助手消息，同时把文字片段往外发。 */
@@ -239,17 +282,18 @@ internal class StreamAccumulator {
     }
 
     private val parts = sortedMapOf<Long, Part>()
-    private var inputTokens = 0L
-    private var outputTokens = 0L
+    private var usage = Usage()
     private var stopReason: SdkStopReason? = null
     private var stopped = false
 
     suspend fun accept(event: RawMessageStreamEvent, emit: suspend (ModelStreamEvent) -> Unit) {
         when {
             event.isMessageStart() -> {
-                val usage = event.asMessageStart().message().usage()
-                inputTokens = usage.inputTokens()
-                outputTokens = usage.outputTokens()
+                val u = event.asMessageStart().message().usage()
+                val read = u.cacheReadInputTokens().orElse(null)
+                val write = u.cacheCreationInputTokens().orElse(null)
+                // 接口的 input_tokens 不含缓存部分，加起来才是整个提示词
+                usage = Usage(u.inputTokens() + (read ?: 0) + (write ?: 0), u.outputTokens(), read, write)
             }
             event.isContentBlockStart() -> {
                 val start = event.asContentBlockStart()
@@ -282,7 +326,7 @@ internal class StreamAccumulator {
             event.isMessageDelta() -> {
                 val md = event.asMessageDelta()
                 md.delta().stopReason().ifPresent { stopReason = it }
-                outputTokens = md.usage().outputTokens()
+                usage = usage.copy(outputTokens = md.usage().outputTokens())
             }
             event.isMessageStop() -> stopped = true
         }
@@ -302,7 +346,7 @@ internal class StreamAccumulator {
         return ModelResponse(
             message = ChatMessage(Role.ASSISTANT, content),
             stopReason = mapStopReason(stopReason),
-            usage = Usage(inputTokens, outputTokens),
+            usage = usage,
         )
     }
 

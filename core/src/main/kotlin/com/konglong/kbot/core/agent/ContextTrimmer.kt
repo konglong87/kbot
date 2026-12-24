@@ -6,15 +6,24 @@ import com.konglong.kbot.core.model.ContentBlock
 /**
  * 发给模型之前，对历史里「又大又旧」的工具结果瘦身的规则。
  *
- * - 工具结果里的截图只保留最近 [keepImages] 张，更早的换成一句话。
- * - 工具结果里的整屏读屏文字只保留最近 [keepScreens] 份，更早的压成一行（保留「屏幕 宽x高，应用…，共 N 个控件」那一行）。
+ * - 工具结果里的截图至少保留最近 [keepImages] 张，更早的换成一句话。
+ * - 工具结果里的整屏读屏文字至少保留最近 [keepScreens] 份，更早的压成一行（保留「屏幕 宽x高，应用…，共 N 个控件」那一行）。
+ * - 攒够 [imageBatch] 张、[screenBatch] 份才压一次。每一步都压的话，历史每次都在变，模型服务没法复用上一步的缓存；
+ *   默认最多留 6 份整屏文字、4 张截图。填 1 就是一超过立刻压。
  * - 正文不超过 [minScreenBodyChars] 个字的读屏结果不动，压了也省不了多少。
  */
 data class ContextTrimPolicy(
     val keepImages: Int = 2,
     val keepScreens: Int = 2,
     val minScreenBodyChars: Int = 200,
-)
+    val imageBatch: Int = 3,
+    val screenBatch: Int = 5,
+) {
+    init { require(imageBatch > 0 && screenBatch > 0) }
+
+    /** 不等攒够，超过就压：上下文放不下时用。 */
+    fun tight() = copy(imageBatch = 1, screenBatch = 1)
+}
 
 /**
  * 长任务里每一步都会带回一张截图或一整屏控件文字，历史越滚越大，最终撞上模型的上下文上限。
@@ -33,8 +42,9 @@ object ContextTrimmer {
 
     fun trim(messages: List<ChatMessage>, policy: ContextTrimPolicy = ContextTrimPolicy()): List<ChatMessage> {
         if (messages.isEmpty()) return messages
-        var imagesLeft = policy.keepImages.coerceAtLeast(0)
-        var screensLeft = policy.keepScreens.coerceAtLeast(0)
+        val inner = messages.flatMap { it.content }.filterIsInstance<ContentBlock.ToolResult>().flatMap { it.content }
+        var imagesLeft = kept(inner.count { it is ContentBlock.Image }, policy.keepImages, policy.imageBatch)
+        var screensLeft = kept(inner.count { it is ContentBlock.Text && screenHeader.containsMatchIn(it.text) }, policy.keepScreens, policy.screenBatch)
         var changed = false
         val out = arrayOfNulls<ChatMessage>(messages.size)
 
@@ -86,6 +96,12 @@ object ContextTrimmer {
             }
         }
         return if (changed) out.map { it!! } else messages
+    }
+
+    /** 一共 [total] 份时留几份。压掉的份数总是 [batch] 的整数倍，所以两次压缩之间，前面的内容一个字都不变。 */
+    private fun kept(total: Int, keep: Int, batch: Int): Int {
+        val extra = (total - keep.coerceAtLeast(0)).coerceAtLeast(0)
+        return total - extra / batch * batch
     }
 
     private fun shrinkScreen(text: ContentBlock.Text, header: MatchResult, policy: ContextTrimPolicy): ContentBlock.Text {

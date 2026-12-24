@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import com.konglong.kbot.core.model.ModelProvider
 import com.konglong.kbot.core.model.ModelRequest
+import com.konglong.kbot.core.model.Usage
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -90,6 +91,10 @@ class DefaultAgentRunnerTest {
         assertTrue(steps[0].modelMs > 900)
         assertEquals(listOf("tap" to 300L, "unknown" to 0L), steps[0].tools.map { it.name to it.totalMs })
         assertTrue(steps[1].tools.isEmpty())
+        val cached = steps[0].copy(usage = Usage(1000, 5, 900, 50))
+        assertTrue("inputTokens=1000 cacheRead=900 cacheWrite=50" in cached.line(), cached.line())
+        assertTrue("cache[n=1 read=900 of=1000 hit=90%]" in StepTimings.summary(listOf(cached, steps[1])))
+        assertTrue("cache[" !in StepTimings.summary(steps))
         assertTrue("steps=2 firstOutputMs[n=2 p50=900 p95=900]" in StepTimings.summary(steps), StepTimings.summary(steps))
     }
 

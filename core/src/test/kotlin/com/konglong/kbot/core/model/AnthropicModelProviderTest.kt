@@ -140,7 +140,7 @@ class AnthropicModelProviderTest {
         assertEquals("claude-opus-5-5", body["model"]!!.jsonPrimitive.content)
         assertEquals("555", body["max_tokens"]!!.jsonPrimitive.content)
         assertEquals("true", body["stream"]!!.jsonPrimitive.content)
-        assertEquals("系统提示", body["system"]!!.jsonPrimitive.content)
+        assertEquals("系统提示", body["system"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content)
 
         val tool = body["tools"]!!.jsonArray.single().jsonObject
         assertEquals("tap", tool["name"]!!.jsonPrimitive.content)
@@ -241,5 +241,74 @@ class AnthropicModelProviderTest {
         val seconds = (System.nanoTime() - started) / 1e9
         assertIs<ModelStreamEvent.TextDelta>(first)
         assertTrue(seconds < 5, "取消太慢：$seconds 秒")
+    }
+
+    // ---- 提示词缓存 ----
+
+    private val done get() = stream(start, textStart(0), textDelta(0, "好"), stop(0), messageDelta("end_turn", 1), messageStop)
+    private val tap = ToolSpec("tap", "点", buildJsonObject { put("type", "object") }, "phone")
+    private val step = ModelRequest(
+        "m", "人设和规则现在是十点",
+        listOf(
+            ChatMessage.user("打开设置"),
+            ChatMessage(Role.ASSISTANT, listOf(ContentBlock.ToolUse("t1", "tap", JsonObject(emptyMap())))),
+            ChatMessage(Role.USER, listOf(ContentBlock.ToolResult("t1", listOf(ContentBlock.Text("好了"))), ContentBlock.Text(""))),
+        ),
+        tools = listOf(tap), stableSystemLength = 5,
+    )
+    private fun body() = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+    private fun marks(text: String) = Regex("cache_control").findAll(text).count()
+
+    @Test
+    fun `缓存标记加在不变的提示词、整段提示词和对话最后一块上`() {
+        server.enqueue(done)
+        collect(step)
+        val body = body()
+        assertEquals(3, marks(body.toString()))
+        val system = body["system"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("人设和规则", "现在是十点"), system.map { it["text"]!!.jsonPrimitive.content })
+        assertTrue(system.all { it["cache_control"]!!.jsonObject["type"]!!.jsonPrimitive.content == "ephemeral" })
+        val last = body["messages"]!!.jsonArray.last().jsonObject["content"]!!.jsonArray.single().jsonObject
+        assertEquals("tool_result", last["type"]!!.jsonPrimitive.content)
+        assertTrue("cache_control" in last)
+    }
+
+    @Test
+    fun `没有工具的单句问答不写缓存`() {
+        server.enqueue(done)
+        collect(ModelRequest("m", "系统提示", listOf(ChatMessage.user("hi")), stableSystemLength = 4))
+        assertEquals(0, marks(server.takeRequest().body.readUtf8()))
+    }
+
+    @Test
+    fun `中转不认识缓存标记时去掉重试，之后不再加`() {
+        server.enqueue(errorResponse(400, "invalid_request_error", "cache_control: Extra inputs are not permitted"))
+        server.enqueue(done); server.enqueue(done)
+        assertEquals("好", completed(collect(step)).message.text)
+        assertEquals(3, marks(server.takeRequest().body.readUtf8()))
+        assertEquals(0, marks(server.takeRequest().body.readUtf8()))
+        collect(step)
+        assertEquals(0, marks(server.takeRequest().body.readUtf8()))
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun `和缓存无关的 400 报最初的错，下次照样带标记；密钥错不重试`() {
+        server.enqueue(errorResponse(400, "invalid_request_error", "模型名不对"))
+        server.enqueue(errorResponse(400, "invalid_request_error", "第二次"))
+        val e = assertFailsWith<ModelException> { collect(step) }
+        assertTrue("模型名不对" in e.message!!)
+        server.enqueue(errorResponse(401, "authentication_error", "bad key"))
+        assertFailsWith<ModelException> { collect(step) }
+        assertEquals(3, server.requestCount)
+        repeat(2) { server.takeRequest() }
+        assertEquals(3, marks(server.takeRequest().body.readUtf8()))
+    }
+
+    @Test
+    fun `用量里读出缓存命中，提示词总长包含缓存部分`() {
+        val cached = start.replace("\"input_tokens\":25", "\"input_tokens\":25,\"cache_read_input_tokens\":900,\"cache_creation_input_tokens\":75")
+        server.enqueue(stream(cached, textStart(0), textDelta(0, "好"), stop(0), messageDelta("end_turn", 7), messageStop))
+        assertEquals(Usage(1000, 7, cacheReadTokens = 900, cacheWriteTokens = 75), completed(collect(step)).usage)
     }
 }

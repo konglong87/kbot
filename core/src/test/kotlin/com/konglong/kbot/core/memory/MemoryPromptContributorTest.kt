@@ -30,11 +30,19 @@ class MemoryPromptContributorTest {
 
     @Test
     fun `打开了但还没有记忆 只给使用说明`() = runTest {
-        val out = assertNotNull(run(ChatMessage.user("你好")))
-        assertFalse(out.contains("你记得的关于用户的事"))
-        assertTrue(out.contains(MemoryTools.SAVE))
-        assertTrue(out.contains("密码"))
+        assertNull(run(ChatMessage.user("你好")))
+        val guide = assertNotNull(contributor.contributeStable(bot, session))
+        assertTrue(guide.contains(MemoryTools.SAVE))
+        assertTrue(guide.contains("密码"))
         assertTrue(repo.usedLog.isEmpty())
+        assertNull(contributor.contributeStable(testBot(setOf(ToolGroups.PHONE)), session))
+    }
+
+    @Test
+    fun `每轮不变的那部分不带任何记忆内容`() = runTest {
+        val before = contributor.contributeStable(bot, session)
+        repo.upsert(memoryItem("a", "用户住杭州", pinned = true))
+        assertEquals(before, contributor.contributeStable(bot, session))
     }
 
     @Test
@@ -90,16 +98,14 @@ class MemoryPromptContributorTest {
     @Test
     fun `别的 bot 的记忆不会混进来`() = runTest {
         repo.upsert(memoryItem("o", "别的 bot 的秘密香菜", botId = "b2", pinned = true))
-        val out = assertNotNull(run(ChatMessage.user("香菜")))
-        assertFalse(out.contains("秘密"))
+        assertNull(run(ChatMessage.user("香菜")))
     }
 
     @Test
     fun `总长度封顶`() = runTest {
         repeat(40) { repo.upsert(memoryItem("m$it", "第${it}条置顶的事：" + "很长的内容".repeat(30), pinned = true)) }
         val out = assertNotNull(run(ChatMessage.user("你好")))
-        val memoryPart = out.substringBefore("## 关于长期记忆")
-        assertTrue(memoryPart.length < 1_500, "实际 ${memoryPart.length}")
+        assertTrue(out.length < 1_500, "实际 ${out.length}")
         assertTrue(repo.usedLog.single().first.size < 40)
     }
 

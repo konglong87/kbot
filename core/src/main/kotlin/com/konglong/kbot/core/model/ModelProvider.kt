@@ -26,11 +26,27 @@ data class ModelRequest(
     val tools: List<ToolSpec> = emptyList(),
     val maxTokens: Int = 4096,
     val temperature: Double? = null,
-)
+    /** [system] 开头多少个字符是每轮都不变的，提供方据此决定缓存到哪里。0 表示不区分。 */
+    val stableSystemLength: Int = 0,
+    /** 同一个会话的请求用同一个匿名标识，帮服务端把它们送到存着缓存的机器上。不含任何用户信息。 */
+    val cacheKey: String? = null,
+) {
+    /** 后面还会带着同样的开头再来问：有工具（会走很多步），或者对话已经有来有回。单问一句的不值得花钱写缓存。 */
+    val worthCaching: Boolean get() = tools.isNotEmpty() || messages.size > 1
+}
 
 enum class StopReason { END_TURN, TOOL_USE, MAX_TOKENS, STOP_SEQUENCE, REFUSAL, OTHER }
 
-data class Usage(val inputTokens: Long = 0, val outputTokens: Long = 0)
+/**
+ * [inputTokens] 是整个提示词的长度，已经包含缓存部分。
+ * [cacheReadTokens] 从缓存里读的，[cacheWriteTokens] 这次写进缓存的；服务没说时为 null，和 0 不是一回事。
+ */
+data class Usage(
+    val inputTokens: Long = 0,
+    val outputTokens: Long = 0,
+    val cacheReadTokens: Long? = null,
+    val cacheWriteTokens: Long? = null,
+)
 
 /** 一次模型调用的完整结果，content 里可能同时有文字和多个工具调用。 */
 data class ModelResponse(

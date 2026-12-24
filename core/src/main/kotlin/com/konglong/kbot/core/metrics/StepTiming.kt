@@ -1,5 +1,6 @@
 package com.konglong.kbot.core.metrics
 
+import com.konglong.kbot.core.model.Usage
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
@@ -39,12 +40,25 @@ data class StepTiming(
     /** 从发出请求到回复收完，含重试。 */
     val modelMs: Long,
     val tools: List<ToolTiming> = emptyList(),
+    /** 这次请求的提示词有多长、多少来自缓存。数量由模型服务给出，没给就是空的。 */
+    val usage: Usage = Usage(),
 ) {
-    fun line() = (listOf("step=$step firstOutputMs=$firstOutputMs modelMs=$modelMs") + tools.map(ToolTiming::line)).joinToString(" | ")
+    fun line() = (listOf(
+        "step=$step firstOutputMs=$firstOutputMs modelMs=$modelMs " +
+            "inputTokens=${usage.inputTokens} cacheRead=${usage.cacheReadTokens} cacheWrite=${usage.cacheWriteTokens}",
+    ) + tools.map(ToolTiming::line)).joinToString(" | ")
 }
 
 /** 一轮任务的汇总：样本数、中位数和 95 分位。 */
 object StepTimings {
+    /** 说过命中情况的那几步里，提示词有多大比例来自缓存。 */
+    private fun cache(reported: List<Usage>): String {
+        if (reported.isEmpty()) return ""
+        val read = reported.sumOf { it.cacheReadTokens ?: 0 }
+        val total = reported.sumOf { it.inputTokens }
+        return " cache[n=${reported.size} read=$read of=$total hit=${read * 100 / total}%]"
+    }
+
     fun summary(steps: List<StepTiming>): String {
         val tools = steps.flatMap { it.tools }
         fun part(name: String, values: List<Long>) =
@@ -52,6 +66,7 @@ object StepTimings {
         return "steps=${steps.size}" +
             part("firstOutputMs", steps.mapNotNull { it.firstOutputMs }) +
             part("modelMs", steps.map { it.modelMs }) +
+            cache(steps.map { it.usage }.filter { it.cacheReadTokens != null && it.inputTokens > 0 }) +
             part("dispatchMs", tools.mapNotNull { it.dispatchMs }) +
             part("settleByEventMs", tools.filter { it.settledBy == SettledBy.EVENT }.mapNotNull { it.settleMs }) +
             part("settleByFixedMs", tools.filter { it.settledBy == SettledBy.FIXED }.mapNotNull { it.settleMs })
