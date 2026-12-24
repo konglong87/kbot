@@ -12,6 +12,8 @@ import com.konglong.kbot.core.confirm.ConfirmationGate
 import com.konglong.kbot.core.confirm.ConfirmationRequest
 import com.konglong.kbot.core.event.EventBus
 import com.konglong.kbot.core.event.KbotEvent
+import com.konglong.kbot.core.metrics.StepTiming
+import com.konglong.kbot.core.metrics.StepTimings
 import com.konglong.kbot.core.model.ChatMessage
 import com.konglong.kbot.core.model.ContentBlock
 import com.konglong.kbot.core.model.ModelProviderFactory
@@ -71,6 +73,8 @@ class DefaultSessionRuntime(
     /** 往系统提示词里追加上下文（记忆、技能等），按顺序拼接。 */
     private val contributors: List<PromptContributor> = emptyList(),
     private val clock: () -> Long = System::currentTimeMillis,
+    /** 每一步和每一轮的用时，只有阶段和毫秒数，没有内容。 */
+    private val trace: (String) -> Unit = {},
 ) : SessionRuntime {
     /** 模型冷却状态跨轮次、跨 session 共享：主模型挂了，下一轮不用再先撞一次。 */
     private val modelCooldowns = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -232,7 +236,13 @@ class DefaultSessionRuntime(
             toolContext = SessionToolContext(sessionId, bot.id, session.displayMode, run),
             limits = limits,
         )
-        return when (val outcome = agent.run(provider, input, TurnListener(sessionId, run))) {
+        val listener = TurnListener(sessionId, run)
+        val outcome = try {
+            agent.run(provider, input, listener)
+        } finally {
+            if (listener.steps.isNotEmpty()) trace("turn ${StepTimings.summary(listener.steps)}")
+        }
+        return when (outcome) {
             AgentOutcome.Finished -> SessionInput.Finish
             is AgentOutcome.Stopped -> SessionInput.Fail(outcome.detail)
             is AgentOutcome.Failed -> SessionInput.Fail(describeError(outcome.error))
@@ -244,6 +254,13 @@ class DefaultSessionRuntime(
     }
 
     private inner class TurnListener(private val sessionId: String, private val run: Run) : AgentListener {
+        val steps = ArrayList<StepTiming>()
+
+        override fun onStepTimed(timing: StepTiming) {
+            steps += timing
+            trace(timing.line())
+        }
+
         override fun onTextDelta(text: String) {
             events.emit(KbotEvent.TextDelta(sessionId, text, run.speechSafe))
         }

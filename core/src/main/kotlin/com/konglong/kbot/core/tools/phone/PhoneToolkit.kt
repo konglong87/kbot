@@ -2,6 +2,7 @@ package com.konglong.kbot.core.tools.phone
 
 import com.konglong.kbot.core.confirm.ConfirmationDecision
 import com.konglong.kbot.core.confirm.ConfirmationRequest
+import com.konglong.kbot.core.metrics.ActionProbe
 import com.konglong.kbot.core.model.ContentBlock
 import com.konglong.kbot.core.screen.ActionOutcome
 import com.konglong.kbot.core.screen.DisplayTarget
@@ -18,6 +19,7 @@ import com.konglong.kbot.core.tool.ToolContext
 import com.konglong.kbot.core.tool.ToolGroups
 import com.konglong.kbot.core.tool.ToolResult
 import com.konglong.kbot.core.tool.ToolSpec
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -48,6 +50,7 @@ internal class PhoneToolkit(
     private val classifier: SensitivityClassifier,
     private val config: PhoneToolConfig,
 ) {
+    private val settler = ScreenSettler(config)
     private val snapshots = object : LinkedHashMap<String, ScreenSnapshot>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ScreenSnapshot>?) = size > 32
     }
@@ -239,14 +242,17 @@ internal class PhoneToolkit(
             return ToolResult.error("要操作的位置在你上次看到之后变了。请先调用 read_screen 再操作。")
         }
         val what = describe(before)
+        val probe = currentCoroutineContext()[ActionProbe]
 
         val sensitivity = classifier.classify(action, before)
         // 执行时认的是哪一屏；问过用户之后要换成批准后重新读到的那一屏
         var judged = before
         if (sensitivity != null) {
+            val askedAt = probe?.clock?.invoke()
             val decision = ctx.confirmations.ask(
                 ConfirmationRequest(UUID.randomUUID().toString(), ctx.sessionId, sensitivity.kind, sensitivity.summary),
             )
+            if (askedAt != null) probe.confirmMs = probe.clock() - askedAt
             if (decision == ConfirmationDecision.DENIED) {
                 return ToolResult.error("用户拒绝了这次操作（${sensitivity.summary}）。不要再试同一个操作，向用户说明情况或换个办法。")
             }
@@ -259,14 +265,16 @@ internal class PhoneToolkit(
             }
         }
 
+        val start = settler.before(screen, action, judged)
+        val sentAt = probe?.clock?.invoke()
         val outcome = perform(screen, action, judged)
+        if (sentAt != null) probe.dispatchMs = probe.clock() - sentAt
         if (!outcome.ok) return ToolResult.error("$what 失败：${outcome.message.ifBlank { "执行器没有给出原因" }}")
 
-        if (action is ScreenAction.LaunchApp) delay(config.launchExtraMillis)
         val after = try {
             if (screen is VerifiedScreenController) {
                 screen.awaitVerifiedScreen() ?: return ToolResult.error("动作已派发，未能复核结果。请检查屏幕，不要重复操作。")
-            } else settle(screen)
+            } else settler.settle(screen, start)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -341,18 +349,6 @@ internal class PhoneToolkit(
             }
             else -> screen.perform(action)
         }
-    }
-
-    private suspend fun settle(screen: ScreenController): ScreenSnapshot {
-        delay(config.settleMillis)
-        var cur = screen.read()
-        repeat(config.extraReads) {
-            delay(config.stableMillis)
-            val next = screen.read()
-            if (next.modelText == cur.modelText) return next
-            cur = next
-        }
-        return cur
     }
 
     private fun tool(

@@ -21,8 +21,12 @@ class AndroidDuplexAudio private constructor(
 
     init { trace("audio=open aec=" + runCatching { aec?.enabled == true }.getOrDefault(false)) }
 
+    @Volatile override var lastVoiceAt: Long? = null
+        private set
+
     private fun detect(frame: ByteArray) {
         val speech = vad.speech(frame)
+        if (speech) lastVoiceAt = System.nanoTime() / 1_000_000L
         synchronized(gate) {
             val pending = writtenFrames != (output.playbackHeadPosition.toLong() and FRAME_COUNTER_MASK)
             gate.observe(speech, pending)

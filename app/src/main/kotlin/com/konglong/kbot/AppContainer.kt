@@ -74,8 +74,8 @@ class AppContainer(private val context: Context) {
 
     val screens = ScreenControllerFactory { target ->
         when (target) {
-            DisplayTarget.Main -> CompositeScreenController(target, device.screenReader, device.mainActuator, device.mainCapturer)
-            is DisplayTarget.Virtual -> CompositeScreenController(target, device.screenReader, shell.shellActuator, shell.shellCapturer)
+            DisplayTarget.Main -> CompositeScreenController(target, device.screenReader, device.mainActuator, device.mainCapturer, device::watchScreen)
+            is DisplayTarget.Virtual -> CompositeScreenController(target, device.screenReader, shell.shellActuator, shell.shellCapturer, device::watchScreen)
         }
     }
 
@@ -106,6 +106,7 @@ class AppContainer(private val context: Context) {
             screens = screens,
             virtualDisplays = shell.virtualDisplays,
             contributors = listOf(MemoryPromptContributor(data.memories), SkillPromptContributor(data.skills)),
+            trace = { android.util.Log.d("KBotTiming", it) },
         )
     }
 

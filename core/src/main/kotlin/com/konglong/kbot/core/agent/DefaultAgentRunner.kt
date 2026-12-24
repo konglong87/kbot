@@ -1,5 +1,9 @@
 package com.konglong.kbot.core.agent
 
+import com.konglong.kbot.core.metrics.ActionProbe
+import com.konglong.kbot.core.metrics.StepTiming
+import com.konglong.kbot.core.metrics.ToolTiming
+import com.konglong.kbot.core.metrics.steadyMillis
 import com.konglong.kbot.core.model.ChatMessage
 import com.konglong.kbot.core.model.ContentBlock
 import com.konglong.kbot.core.model.ModelException
@@ -36,6 +40,8 @@ class DefaultAgentRunner(
     private val sleep: suspend (Long) -> Unit = { delay(it) },
     /** 发给模型的历史怎么瘦身；落库的消息不受影响。 */
     private val trimPolicy: ContextTrimPolicy = ContextTrimPolicy(),
+    /** 只用来算各段用时，要单调递增。 */
+    private val clock: () -> Long = ::steadyMillis,
 ) : AgentRunner {
 
     override suspend fun run(provider: ModelProvider, input: AgentRunInput, listener: AgentListener): AgentOutcome {
@@ -70,11 +76,15 @@ class DefaultAgentRunner(
                 tools = specs,
                 maxTokens = limits.maxTokens,
             )
+            val sentAt = clock()
+            var firstOutputAt: Long? = null
             val response = try {
-                callWithRetry(provider, request, limits.maxRetries, listener)
+                callWithRetry(provider, request, limits.maxRetries, listener) { if (firstOutputAt == null) firstOutputAt = clock() }
             } catch (e: ModelException) {
                 return AgentOutcome.Failed(e)
             }
+
+            val asked = StepTiming(step, firstOutputAt?.let { it - sentAt }, clock() - sentAt)
 
             val truncated = response.stopReason == StopReason.MAX_TOKENS || response.stopReason == StopReason.REFUSAL
             // 回复被截断或被拒绝时，里面的工具调用可能不完整，不能留在对话里（没人给它回结果）。
@@ -88,6 +98,7 @@ class DefaultAgentRunner(
                 listener.onMessage(assistant)
             }
 
+            if (truncated) listener.onStepTimed(asked)
             when (response.stopReason) {
                 StopReason.MAX_TOKENS ->
                     return AgentOutcome.Stopped(StopCause.MAX_TOKENS, "模型的回复太长被截断了。可以让它分几步来，或者换个说法再试。")
@@ -97,9 +108,14 @@ class DefaultAgentRunner(
             }
 
             val calls = assistant.toolUses
-            if (calls.isEmpty()) return AgentOutcome.Finished
+            if (calls.isEmpty()) {
+                listener.onStepTimed(asked)
+                return AgentOutcome.Finished
+            }
 
-            val results = executeTools(calls, input.tools, input, listener)
+            val timings = ArrayList<ToolTiming>(calls.size)
+            val results = executeTools(calls, input.tools, input, listener, timings)
+            listener.onStepTimed(asked.copy(tools = timings))
             val resultMessage = ChatMessage(Role.USER, calls.zip(results) { call, result -> result.toBlock(call.id) })
             history += resultMessage
             listener.onMessage(resultMessage)
@@ -123,11 +139,12 @@ class DefaultAgentRunner(
         request: ModelRequest,
         maxRetries: Int,
         listener: AgentListener,
+        onOutput: () -> Unit,
     ): ModelResponse {
         var attempt = 0
         while (true) {
             try {
-                return callOnce(provider, request, listener)
+                return callOnce(provider, request, listener, onOutput)
             } catch (e: ModelException) {
                 if (!e.retryable || attempt >= maxRetries) throw e
                 val busy = e.kind == ModelException.Kind.RATE_LIMIT || e.kind == ModelException.Kind.OVERLOADED
@@ -139,9 +156,15 @@ class DefaultAgentRunner(
         }
     }
 
-    private suspend fun callOnce(provider: ModelProvider, request: ModelRequest, listener: AgentListener): ModelResponse {
+    private suspend fun callOnce(
+        provider: ModelProvider,
+        request: ModelRequest,
+        listener: AgentListener,
+        onOutput: () -> Unit,
+    ): ModelResponse {
         var completed: ModelResponse? = null
         provider.stream(request).collect { event ->
+            onOutput()
             when (event) {
                 is ModelStreamEvent.TextDelta -> listener.onTextDelta(event.text)
                 is ModelStreamEvent.ToolUseStarted -> Unit
@@ -159,12 +182,16 @@ class DefaultAgentRunner(
         tools: ToolRegistry,
         input: AgentRunInput,
         listener: AgentListener,
+        timings: MutableList<ToolTiming>,
     ): List<ToolResult> {
         val results = ArrayList<ToolResult>(calls.size)
         try {
             for (call in calls) {
                 listener.onToolStarted(call.id, call.name, describeCall(call))
-                val result = runTool(call, tools, input)
+                val probe = ActionProbe(clock)
+                val result = withContext(probe) { runTool(call, tools, input) }
+                // 工具名来自模型，不认识的不原样记下来
+                timings += probe.finish(if (tools[call.name] != null) call.name else "unknown")
                 results += result
                 listener.onToolFinished(call.id, call.name, !result.isError, describeResult(result))
             }

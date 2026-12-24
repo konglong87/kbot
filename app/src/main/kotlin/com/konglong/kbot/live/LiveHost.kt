@@ -10,6 +10,7 @@ import com.konglong.kbot.core.live.*
 import com.konglong.kbot.core.confirm.ConfirmationDecision
 import com.konglong.kbot.core.confirm.ConfirmationGate
 import com.konglong.kbot.core.confirm.ConfirmationRequest
+import com.konglong.kbot.core.metrics.ActionProbe
 import com.konglong.kbot.core.model.ContentBlock
 import com.konglong.kbot.core.screen.DisplayArbiter
 import com.konglong.kbot.core.screen.DisplayTarget
@@ -236,7 +237,9 @@ class LiveHost(
         val lease = arbiter.acquire(DisplayTarget.Main, sessionId)
         try {
             trace("tool=start name=${request.name}")
-            val result = tool.execute(ToolCall(request.callId, request.name, input), context)
+            val probe = ActionProbe()
+            val result = withContext(probe) { tool.execute(ToolCall(request.callId, request.name, input), context) }
+            trace("tool=timed ${probe.finish(request.name).line()}")
             val output = result.content.filterIsInstance<ContentBlock.Text>().joinToString("\n") { it.text }
             if (result.isError) trace("tool=denied_or_failed name=${request.name}")
             shared.shown(output)

@@ -46,6 +46,8 @@ interface CallControl {
 }
 
 interface DuplexAudio : Closeable {
+    /** Monotonic time of the last locally detected voice, or null when there is no local detection. */
+    val lastVoiceAt: Long? get() = null
     val capture: Flow<ByteArray>
     /** 可取消，返回时该块已写入系统播放缓冲。 */
     suspend fun play(bytes: ByteArray, onFirstWrite: (() -> Unit)?)
@@ -67,10 +69,11 @@ private class ReplyPlayer(
     private val audio: DuplexAudio,
     private val clock: () -> Long,
     private val trace: (String) -> Unit,
-    private val metrics: RealtimeMetricsRecorder? = null,
+    private val metrics: RealtimeMetricsRecorder,
 ) : ReplyPlayback {
     private class Chunk(val bytes: ByteArray, val firstWrite: (() -> Unit)?)
     private var endedAt: Long? = null
+    private var opening = false
     private var writer: Job? = null
     private var queue = Channel<Chunk>(QUEUE_LIMIT)
     override var current: String? = null
@@ -80,6 +83,7 @@ private class ReplyPlayer(
         if (writer != null) interrupt()
         current = id
         endedAt = speechEnd
+        opening = true
         val chunks = Channel<Chunk>(QUEUE_LIMIT)
         queue = chunks
         writer = scope.launch { for (chunk in chunks) audio.play(chunk.bytes, chunk.firstWrite) }
@@ -87,18 +91,19 @@ private class ReplyPlayer(
 
     override fun enqueue(chunk: CallEvent.Audio) {
         if (current != chunk.id) return
-        val firstWrite = endedAt?.let { end ->
-            endedAt = null
-            val received = clock()
-            metrics?.markFirstAudio()
-            trace("call=first_audio afterSpeechEventMs=${received - end}")
-            val callback: () -> Unit = {
+        metrics.markFirstAudio() // The turn may speak only after its tools, in a later reply.
+        val end = endedAt
+        endedAt = null
+        val received = clock()
+        if (end != null) trace("call=first_audio afterSpeechEventMs=${received - end}")
+        val firstWrite: (() -> Unit)? = if (!opening) null else {
+            {
                 val written = clock()
-                metrics?.markFirstSpeakerWrite()
-                trace("call=first_write afterSpeechEventMs=${written - end} queueMs=${written - received}")
+                metrics.markFirstSpeakerWrite()
+                if (end != null) trace("call=first_write afterSpeechEventMs=${written - end} queueMs=${written - received}")
             }
-            callback
         }
+        opening = false
         if (queue.trySend(Chunk(chunk.bytes, firstWrite)).isFailure) throw CallFailure(CallIssue.OVERLOAD)
     }
 
@@ -126,33 +131,29 @@ class DuplexCall(
     private val trace: (String) -> Unit = {},
     private val clock: () -> Long = ::monotonicMs,
     private val executeTool: suspend (CallEvent.ToolCall) -> String = { throw CallFailure(CallIssue.PROTOCOL) },
-    private val metrics: RealtimeMetricsRecorder? = null,
 ) {
     suspend fun run(report: (CallPhase) -> Unit) {
         try {
-            metrics?.start()
             report(CallPhase.CONNECTING)
             val start = clock()
             withTimeoutOrNull(SETUP_MS) { transport.open() } ?: throw CallFailure(CallIssue.TIMEOUT)
             currentCoroutineContext().ensureActive()
-            metrics?.markConnectionSetup()
             trace("call=ready setupMs=${clock() - start}")
             createAudio().use { audio -> converse(audio, report) }
         } finally {
-            metrics?.markCompleted()
             transport.close()
-            metrics?.snapshot()?.let { trace("metrics=turn firstAudioMs=${it.firstAudioMs} firstWriteMs=${it.firstSpeakerWriteMs} completedMs=${it.completedMs}") }
             trace("call=closed")
         }
     }
 
     private suspend fun converse(audio: DuplexAudio, report: (CallPhase) -> Unit): Unit = coroutineScope {
+        val metrics = RealtimeMetricsRecorder(clock, trace)
         val player = ReplyPlayer(this, audio, clock, trace, metrics)
         launch {
             audio.capture.collect { frame -> ensureActive(); transport.send(frame) }
             throw CallFailure(CallIssue.AUDIO)
         }
-        Conversation(transport, player, clock, trace, executeTool).run(report)
+        Conversation(transport, player, clock, trace, executeTool, metrics) { audio.lastVoiceAt }.run(report)
     }
 
     private companion object { const val SETUP_MS = 15_000L }
@@ -165,9 +166,20 @@ internal class Conversation(
     private val clock: () -> Long,
     private val trace: (String) -> Unit,
     private val executeTool: suspend (CallEvent.ToolCall) -> String,
+    private val metrics: RealtimeMetricsRecorder = RealtimeMetricsRecorder(clock, trace),
+    private val lastVoiceAt: () -> Long? = { null },
 ) {
-    suspend fun run(report: (CallPhase) -> Unit): Unit = coroutineScope {
-        val tools = ToolQueue(this, transport, executeTool, trace)
+    suspend fun run(report: (CallPhase) -> Unit) {
+        try {
+            converse(report)
+        } finally {
+            metrics.finish()
+            metrics.summary().let { if (it.samples > 0) trace("turns=$it") }
+        }
+    }
+
+    private suspend fun converse(report: (CallPhase) -> Unit): Unit = coroutineScope {
+        val tools = ToolQueue(this, transport, executeTool, trace, metrics)
         val responses = LinkedHashSet<String>()
         var active: String? = null
         var hasTools = false
@@ -180,6 +192,7 @@ internal class Conversation(
             when (event) {
                 CallEvent.SpeechStarted -> {
                     val generating = active != null || tools.busy
+                    val heardAt = clock()
                     active = null
                     hasTools = false
                     hearing = true
@@ -190,10 +203,13 @@ internal class Conversation(
                     trace("call=speech cancel=$generating")
                     report(CallPhase.HEARING)
                     tools.join()
+                    if (generating) metrics.markBargeStop(clock() - heardAt)
+                    metrics.finish()
                 }
                 CallEvent.SpeechEnded -> {
                     hearing = false
                     endedAt = clock()
+                    metrics.start(lastVoiceAt())
                     report(CallPhase.THINKING)
                 }
                 is CallEvent.Reply -> {
@@ -202,6 +218,7 @@ internal class Conversation(
                     if (hearing) continue
                     active = event.id
                     hasTools = false
+                    metrics.markReply()
                     player.begin(event.id, endedAt)
                     if (player.streamsAudio) report(CallPhase.REPLYING)
                     endedAt = null
@@ -213,6 +230,7 @@ internal class Conversation(
                     }
                     player.interrupt()
                     report(CallPhase.THINKING)
+                    metrics.markTool()
                     tools.submit(event)
                     hasTools = true
                 }
@@ -223,7 +241,10 @@ internal class Conversation(
                 is CallEvent.Done -> if (event.id == active) {
                     active = null
                     player.finish(event.id)
-                    if (hasTools) tools.continueResponse() else report(CallPhase.LISTENING)
+                    if (hasTools) tools.continueResponse() else {
+                        metrics.markCompleted()
+                        report(CallPhase.LISTENING)
+                    }
                 }
             }
         }
@@ -238,6 +259,7 @@ private class ToolQueue(
     private val transport: CallControl,
     private val execute: suspend (CallEvent.ToolCall) -> String,
     private val trace: (String) -> Unit,
+    private val metrics: RealtimeMetricsRecorder,
 ) {
     private val jobs = mutableListOf<Job>()
     private val seen = LinkedHashSet<String>()
@@ -261,6 +283,7 @@ private class ToolQueue(
             }
             currentCoroutineContext().ensureActive()
             transport.sendToolOutput(event.callId, output)
+            metrics.markToolResult()
             trace("tool=result_sent")
         }
     }

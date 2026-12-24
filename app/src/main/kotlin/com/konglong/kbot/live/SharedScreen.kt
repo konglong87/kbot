@@ -80,6 +80,8 @@ internal class SharedScreen(
         return delegate.perform(action)
     }
 
+    override fun watch() = delegate.watch()
+
     override suspend fun pageUnchanged(): Boolean {
         val was = lastPage ?: return false
         read()

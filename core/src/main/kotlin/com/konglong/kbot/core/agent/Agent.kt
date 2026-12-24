@@ -1,6 +1,7 @@
 package com.konglong.kbot.core.agent
 
 import com.konglong.kbot.core.bot.BotConfig
+import com.konglong.kbot.core.metrics.StepTiming
 import com.konglong.kbot.core.model.ChatMessage
 import com.konglong.kbot.core.model.ModelProvider
 import com.konglong.kbot.core.tool.ToolContext
@@ -36,6 +37,8 @@ interface AgentListener {
     fun onToolStarted(toolUseId: String, name: String, summary: String) {}
     fun onToolFinished(toolUseId: String, name: String, ok: Boolean, summary: String) {}
     fun onStep(step: Int, maxSteps: Int) {}
+    /** 一步做完（模型回复收完、工具都执行完）时的分段用时。中途取消或模型调用失败的那一步没有。 */
+    fun onStepTimed(timing: StepTiming) {}
 }
 
 sealed interface AgentOutcome {

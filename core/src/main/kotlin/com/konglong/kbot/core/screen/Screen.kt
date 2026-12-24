@@ -1,6 +1,7 @@
 package com.konglong.kbot.core.screen
 
 import com.konglong.kbot.core.confirm.SensitiveKind
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
 /** session 操作哪块屏。 */
@@ -97,12 +98,22 @@ interface ScreenCapturer {
     suspend fun capture(target: DisplayTarget): Screenshot?
 }
 
+/** 某一块屏的界面变化信号。只说明「有动静」，不说明变成了什么，也不保证每次变化都有信号。 */
+interface ScreenWatch {
+    /** 每收到一次界面事件就加一。 */
+    val changes: StateFlow<Long>
+    /** 现在前台是哪个应用；只看窗口，不读控件。 */
+    fun foreground(): String?
+}
+
 /** 绑定到某一块屏的操作入口，工具通过 [com.konglong.kbot.core.tool.ToolContext.screen] 拿到。 */
 interface ScreenController {
     val target: DisplayTarget
     suspend fun read(): ScreenSnapshot
     suspend fun perform(action: ScreenAction): ActionOutcome
     suspend fun screenshot(): Screenshot?
+    /** 收不到这块屏的界面事件时返回 null，调用方按固定时间等。 */
+    fun watch(): ScreenWatch? = null
 }
 
 /**
@@ -125,10 +136,12 @@ class CompositeScreenController(
     private val reader: ScreenReader,
     private val actuator: ScreenActuator,
     private val capturer: ScreenCapturer,
+    private val watcher: (DisplayTarget) -> ScreenWatch? = { null },
 ) : ScreenController {
     override suspend fun read() = reader.read(target)
     override suspend fun perform(action: ScreenAction) = actuator.perform(target, action)
     override suspend fun screenshot() = capturer.capture(target)
+    override fun watch() = watcher(target)
 }
 
 /** 判断一个动作是否敏感（付款、发消息等），敏感时返回种类和给用户看的说明。 */

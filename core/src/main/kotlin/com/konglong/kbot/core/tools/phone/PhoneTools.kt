@@ -24,6 +24,10 @@ internal data class PhoneToolConfig(
     val stableMillis: Long = 400,
     /** 最多再多读几次。 */
     val extraReads: Int = 2,
+    /** 能收到界面事件时，安静这么久就认为这次变化结束了。要大于无障碍事件本身的合并间隔（100 毫秒）。 */
+    val quietMillis: Long = 200,
+    /** 打开应用时启动画面会停一下，安静得更久才算数。 */
+    val launchQuietMillis: Long = 400,
     /** 用户点同意后最多读几次屏，等通知栏收起或用户切回目标应用。 */
     val approvedReads: Int = 10,
     /** 打开应用比别的动作慢，额外多等一会儿再读屏。 */

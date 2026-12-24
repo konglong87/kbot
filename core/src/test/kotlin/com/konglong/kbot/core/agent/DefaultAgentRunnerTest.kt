@@ -1,6 +1,8 @@
 package com.konglong.kbot.core.agent
 
 import com.konglong.kbot.core.confirm.ConfirmationGate
+import com.konglong.kbot.core.metrics.StepTiming
+import com.konglong.kbot.core.metrics.StepTimings
 import com.konglong.kbot.core.model.ChatMessage
 import com.konglong.kbot.core.model.ContentBlock
 import com.konglong.kbot.core.model.ModelException
@@ -23,6 +25,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
+import com.konglong.kbot.core.model.ModelProvider
+import com.konglong.kbot.core.model.ModelRequest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -65,6 +70,28 @@ class DefaultAgentRunnerTest {
         toolContext = ctx,
         limits = limits,
     )
+
+    @Test
+    fun `每一步分别记下模型和工具的用时，不认识的工具名不原样记`() = runTest {
+        var now = 0L
+        val tool = FakeTool("tap") { _, _ -> now += 300; ToolResult.text("点好了") }
+        val scripted = scriptedProvider(reply("我来点", listOf(toolUse("t1", "tap"), toolUse("t2", "用户的秘密"))), reply("好了"))
+        val slow = object : ModelProvider by scripted {
+            override fun stream(request: ModelRequest) = flow { now += 900; scripted.stream(request).collect { emit(it); now += 50 } }
+        }
+        val steps = mutableListOf<StepTiming>()
+        val listener = object : AgentListener {
+            override suspend fun onMessage(message: ChatMessage) = Unit
+            override fun onStepTimed(timing: StepTiming) { steps += timing }
+        }
+        DefaultAgentRunner(sleep = {}, clock = { now }).run(slow, input(tool), listener)
+        assertEquals(listOf(1, 2), steps.map { it.step })
+        assertEquals(900, steps[0].firstOutputMs)
+        assertTrue(steps[0].modelMs > 900)
+        assertEquals(listOf("tap" to 300L, "unknown" to 0L), steps[0].tools.map { it.name to it.totalMs })
+        assertTrue(steps[1].tools.isEmpty())
+        assertTrue("steps=2 firstOutputMs[n=2 p50=900 p95=900]" in StepTimings.summary(steps), StepTimings.summary(steps))
+    }
 
     @Test
     fun `没有工具调用就直接结束`() = runTest {

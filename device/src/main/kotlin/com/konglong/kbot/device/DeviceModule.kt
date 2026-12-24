@@ -11,9 +11,11 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityWindowInfo
 import com.konglong.kbot.core.event.EventBus
 import com.konglong.kbot.core.event.KbotEvent
+import com.konglong.kbot.core.screen.DisplayTarget
 import com.konglong.kbot.core.screen.ScreenActuator
 import com.konglong.kbot.core.screen.ScreenCapturer
 import com.konglong.kbot.core.screen.ScreenReader
+import com.konglong.kbot.core.screen.ScreenWatch
 import com.konglong.kbot.core.screen.SensitivityClassifier
 import com.konglong.kbot.core.tools.phone.DefaultSensitivityClassifier
 import com.konglong.kbot.device.access.AccessibilityActuator
@@ -21,6 +23,7 @@ import com.konglong.kbot.device.access.AccessibilityCapturer
 import com.konglong.kbot.device.access.AccessibilityScreenReader
 import com.konglong.kbot.device.access.FrameGuard
 import com.konglong.kbot.device.access.NodeStore
+import com.konglong.kbot.device.access.displayId
 import com.konglong.kbot.device.bubble.BubbleBridge
 import com.konglong.kbot.device.bubble.BubbleHub
 import com.konglong.kbot.device.bubble.BubbleSettings
@@ -60,6 +63,18 @@ class DeviceModule(
 
     /** 主屏截屏（无障碍 takeScreenshot，API 30+）。 */
     val mainCapturer: ScreenCapturer = AccessibilityCapturer()
+
+    /** 某块屏的界面变化信号，动作做完后用它判断界面稳定没有；收不到时返回 null。 */
+    fun watchScreen(target: DisplayTarget): ScreenWatch? {
+        val service = DeviceHub.service.value ?: return null
+        val id = target.displayId
+        val flow = service.changesOf(id) ?: return null
+        return object : ScreenWatch {
+            override val changes = flow
+            override fun foreground(): String? = service.windowsOnAllDisplays.get(id).orEmpty()
+                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.maxByOrNull { it.layer }?.root?.packageName?.toString()
+        }
+    }
 
     val sensitivityClassifier: SensitivityClassifier = DefaultSensitivityClassifier()
 

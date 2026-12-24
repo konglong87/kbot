@@ -67,6 +67,33 @@ class DuplexCallTest {
         job.cancelAndJoin()
     }
 
+    @Test fun eachSpokenTurnIsMeasuredSeparatelyFromEndOfSpeechToToolAndAudio() = runTest {
+        opened = true
+        val logs = mutableListOf<String>()
+        var voiceAt: Long? = null
+        val microphone = object : DuplexAudio by audio { override val lastVoiceAt get() = voiceAt }
+        val job = launch { DuplexCall(fake, { microphone }, logs::add, { currentTime }, { delay(300); "ok" }).run {} }
+        runCurrent()
+        events.send(CallEvent.SpeechStarted); runCurrent()
+        voiceAt = currentTime
+        advanceTimeBy(700); events.send(CallEvent.SpeechEnded); runCurrent()
+        advanceTimeBy(400); events.send(CallEvent.Reply("a")); events.send(CallEvent.ToolCall("c1", "a", "tap", "{}")); events.send(CallEvent.Done("a"))
+        advanceTimeBy(500); events.send(CallEvent.Reply("b")); events.send(CallEvent.Audio("b", byteArrayOf(3))); events.send(CallEvent.Done("b"))
+        runCurrent()
+        events.send(CallEvent.SpeechStarted); runCurrent()
+        voiceAt = null
+        events.send(CallEvent.SpeechEnded); runCurrent()
+        advanceTimeBy(50); events.send(CallEvent.Reply("c")); events.send(CallEvent.Audio("c", byteArrayOf(3))); runCurrent()
+        events.send(CallEvent.SpeechStarted); runCurrent()
+        job.cancelAndJoin()
+        val turns = logs.filter { it.startsWith("turn=done") }
+        assertEquals(2, turns.size, turns.toString())
+        assertEquals("turn=done endpointMs=700 firstReplyMs=400 firstToolMs=400 lastToolResultMs=700 firstAudioMs=900 firstWriteMs=900 " +
+            "bargeStopMs=null completedMs=900 tools=1", turns[0])
+        assertTrue("endpointMs=null firstReplyMs=50" in turns[1] && "bargeStopMs=0 completedMs=null tools=0" in turns[1], turns[1])
+        assertEquals(1, logs.count { it.startsWith("turns=") && "samples=2" in it })
+    }
+
     @Test fun toolsExecuteOffReceiveLoopAndReturnOnSameTransport() = runTest {
         opened = true
         val job = launch {

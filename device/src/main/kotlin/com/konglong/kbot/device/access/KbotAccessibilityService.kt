@@ -1,11 +1,15 @@
 package com.konglong.kbot.device.access
 
 import android.accessibilityservice.AccessibilityService
+import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import com.konglong.kbot.core.live.DarkTheme
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.konglong.kbot.device.DeviceHub
 import com.konglong.kbot.device.bubble.BubbleController
 import com.konglong.kbot.device.bubble.BubbleHub
@@ -18,7 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
- * 读屏、手势、截屏都靠这个服务。Live 启用期间只转发设置窗口变化序号，
+ * 读屏、手势、截屏都靠这个服务。Live 启用期间只转发设置窗口变化序号，有任务在跑时统计各块屏的变化次数，
  * 并在运行中的 session 有变化时更新悬浮条；常驻悬浮球也挂在这个服务上。
  */
 class KbotAccessibilityService : AccessibilityService() {
@@ -39,6 +43,24 @@ class KbotAccessibilityService : AccessibilityService() {
                 .collect { b.render(it) }
         }
         bubble = BubbleController(this).also { it.start() }
+        // 有任务在跑时才订阅界面变化，用来判断动作做完没有
+        s.launch { DeviceHub.statuses.map { it.isNotEmpty() }.distinctUntilChanged().collect { observeTasks(it) } }
+    }
+
+    private val changes by lazy { DisplayChanges(packageName) }
+    @Volatile private var tasksObserved = false
+
+    private fun observeTasks(active: Boolean) {
+        if (tasksObserved == active) return
+        tasksObserved = active
+        syncObservedEvents()
+    }
+
+    /** [displayId] 那块屏的变化计数；现在没有订阅、或系统分不清事件来自哪块屏时返回 null。 */
+    internal fun changesOf(displayId: Int): StateFlow<Long>? = when {
+        !tasksObserved && !screenContextObserved -> null
+        displayId != 0 && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> null
+        else -> changes.of(displayId)
     }
 
     private val revisions = MutableStateFlow(0L)
@@ -73,12 +95,12 @@ class KbotAccessibilityService : AccessibilityService() {
 
     private fun syncObservedEvents() {
         val info = serviceInfo ?: return
-        val observing = settingsObserved || screenContextObserved
+        val observing = settingsObserved || screenContextObserved || tasksObserved
         if (observing && originalTypes == null) originalTypes = info.eventTypes
         val baseline = originalTypes ?: info.eventTypes
         val next = when {
             screenContextObserved -> baseline or shareTypes
-            settingsObserved -> baseline or liveTypes
+            settingsObserved || tasksObserved -> baseline or liveTypes
             else -> baseline
         }
         if (info.eventTypes != next) info.eventTypes = next
@@ -89,6 +111,9 @@ class KbotAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (originalTypes == null || event == null || event.eventType and shareTypes == 0) return
         val pkg = event.packageName?.toString()
+        if ((tasksObserved || screenContextObserved) && event.eventType and liveTypes != 0) {
+            changes.record(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) event.displayId else null, pkg)
+        }
         if (screenContextObserved) {
             if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) lastNotificationAt = SystemClock.elapsedRealtime()
             screenRevisions.value++
@@ -111,6 +136,7 @@ class KbotAccessibilityService : AccessibilityService() {
     private fun teardown() {
         settingsObserved = false
         screenContextObserved = false
+        tasksObserved = false
         originalTypes = null
         if (DeviceHub.service.value === this) DeviceHub.service.value = null
         screenRevisions.value++ // Invalidate pending cloud context even when no further accessibility event arrives.

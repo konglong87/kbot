@@ -29,6 +29,9 @@ object TargetCheck {
         listOf(it.className, steady(it.text), steady(it.contentDescription), it.checked, it.selected)
     }
 
+    /** 给模型看的整屏文字，去掉时钟和倒计时。 */
+    fun steadyText(page: ScreenSnapshot): String = "${page.packageName}\n${steady(page.modelText)}"
+
     private fun steady(text: String?) = text?.replace(TICKING, "#")
 
     /** 「14:59」「1:02:03」「59 秒」「00时14分59秒」「30s」这类。金额不会写成这样。 */
