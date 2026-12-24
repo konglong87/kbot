@@ -34,7 +34,7 @@ fun validateProviderForm(kind: ProviderKind, baseUrl: String, model: String, has
     } else if (url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) {
         return FormError.BASE_URL_INVALID
     }
-    if (kind == ProviderKind.ANTHROPIC && model.isBlank()) return FormError.MODEL_REQUIRED
+    if (model.isBlank()) return FormError.MODEL_REQUIRED
     if (!hasSavedKey && newKey.isBlank()) return FormError.KEY_REQUIRED
     return null
 }

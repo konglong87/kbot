@@ -4,15 +4,19 @@ import com.konglong.kbot.core.tool.ToolSpec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 
-/** 模型提供方种类。FAKE 只用于测试和没有密钥时的端到端演示。 */
+/**
+ * 模型提供方种类。名字会存进数据库和设置，不要改名。
+ * OPENAI 走 OpenAI 自家的 Responses 接口（GPT、Codex 系列），OPENAI_COMPATIBLE 走各家通用的 Chat Completions。
+ * FAKE 只用于测试和没有密钥时的端到端演示。
+ */
 @Serializable
-enum class ProviderKind { ANTHROPIC, OPENAI_COMPATIBLE, FAKE }
+enum class ProviderKind { ANTHROPIC, OPENAI, OPENAI_COMPATIBLE, FAKE }
 
 /** 调用一家模型所需的全部配置。apiKey 只在内存里流转，绝不落库、不打日志。 */
 data class ProviderConfig(
     val kind: ProviderKind,
     val apiKey: String,
-    /** 为空时用该家默认地址。OpenAI 兼容接口填到 `/v1` 为止，例如 `https://api.example.com/v1`。 */
+    /** 为空时用该家默认地址。OpenAI 和兼容接口填到 `/v1` 为止，例如 `https://api.example.com/v1`。 */
     val baseUrl: String? = null,
     val defaultModel: String,
 ) {

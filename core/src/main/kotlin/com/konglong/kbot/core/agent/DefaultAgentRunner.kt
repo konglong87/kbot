@@ -108,7 +108,7 @@ class DefaultAgentRunner(
             val truncated = response.stopReason == StopReason.MAX_TOKENS || response.stopReason == StopReason.REFUSAL
             // 回复被截断或被拒绝时，里面的工具调用可能不完整，不能留在对话里（没人给它回结果）。
             val assistant = if (truncated) {
-                response.message.copy(content = response.message.content.filterNot { it is ContentBlock.ToolUse })
+                response.message.copy(content = response.message.content.filterNot { it is ContentBlock.ToolUse || it is ContentBlock.Reasoning })
             } else {
                 response.message
             }

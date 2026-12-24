@@ -313,6 +313,15 @@ class AnthropicModelProviderTest {
     }
 
     @Test
+    fun `别家的推理内容不发给 Claude`() {
+        server.enqueue(done)
+        val thought = ContentBlock.Reasoning(ProviderKind.OPENAI, buildJsonObject { put("encrypted_content", "密文") })
+        collect(ModelRequest("m", "", listOf(ChatMessage.user("a"), ChatMessage(Role.ASSISTANT, listOf(thought, ContentBlock.Text("好"))), ChatMessage.user("b"))))
+        val sent = server.takeRequest().body.readUtf8()
+        assertTrue("密文" !in sent && "reasoning" !in sent)
+    }
+
+    @Test
     fun `地址留空用官方地址时，带工具的请求也能发出去`() {
         // 不真的连官方：把客户端指到本机假服务，但配置里的地址是空的
         val client = com.anthropic.client.okhttp.AnthropicOkHttpClient.builder().apiKey("k").baseUrl(server.url("/").toString().trimEnd('/')).maxRetries(0).build()

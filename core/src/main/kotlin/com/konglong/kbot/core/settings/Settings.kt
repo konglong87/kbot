@@ -39,4 +39,5 @@ data class ModelRoute(val kind: ProviderKind, val model: String? = null)
 
 object DefaultModels {
     const val ANTHROPIC = "claude-opus-5-5"
+    const val OPENAI = "gpt-6.3-astra"
 }

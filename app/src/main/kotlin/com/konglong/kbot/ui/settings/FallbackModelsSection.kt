@@ -62,7 +62,7 @@ fun FallbackModelsSection(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(ProviderKind.OPENAI_COMPATIBLE, ProviderKind.ANTHROPIC).forEach { k ->
+                listOf(ProviderKind.OPENAI_COMPATIBLE, ProviderKind.ANTHROPIC, ProviderKind.OPENAI).forEach { k ->
                     FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(stringResource(kindLabel(k))) })
                 }
             }
@@ -85,6 +85,7 @@ fun FallbackModelsSection(
 
 private fun kindLabel(kind: ProviderKind): Int = when (kind) {
     ProviderKind.ANTHROPIC -> R.string.settings_fallback_kind_claude
+    ProviderKind.OPENAI -> R.string.settings_fallback_kind_openai_own
     ProviderKind.OPENAI_COMPATIBLE -> R.string.settings_fallback_kind_openai
     ProviderKind.FAKE -> R.string.settings_fallback_kind_fake
 }

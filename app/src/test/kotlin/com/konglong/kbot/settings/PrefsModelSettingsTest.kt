@@ -20,10 +20,11 @@ class PrefsModelSettingsTest {
     private suspend fun of(kind: ProviderKind) = settings.observe().first().first { it.kind == kind }
 
     @Test
-    fun `没配置时三家都在，Claude 用默认模型，都没有密钥`() = runTest {
+    fun `没配置时四家都在，Claude 和 OpenAI 用默认模型，都没有密钥`() = runTest {
         val all = settings.observe().first()
-        assertEquals(listOf(ProviderKind.ANTHROPIC, ProviderKind.OPENAI_COMPATIBLE, ProviderKind.FAKE), all.map { it.kind })
+        assertEquals(listOf(ProviderKind.ANTHROPIC, ProviderKind.OPENAI, ProviderKind.OPENAI_COMPATIBLE, ProviderKind.FAKE), all.map { it.kind })
         assertEquals(DefaultModels.ANTHROPIC, of(ProviderKind.ANTHROPIC).defaultModel)
+        assertEquals(DefaultModels.OPENAI, of(ProviderKind.OPENAI).defaultModel)
         assertTrue(all.none { it.hasApiKey })
     }
 
@@ -142,5 +143,14 @@ class PrefsModelSettingsTest {
         settings.save(ProviderSettings(kind, null, DefaultModels.ANTHROPIC, false), "sk-ant")
         settings.save(ProviderSettings(kind, "https://gateway.example/v1", DefaultModels.ANTHROPIC, false), null)
         assertNull(settings.resolve(kind))
+    }
+
+    @Test
+    fun `OpenAI 只要密钥就能用，和兼容接口各存各的；换了地址密钥作废`() = runTest {
+        settings.save(ProviderSettings(ProviderKind.OPENAI, null, "", false), "sk-own")
+        assertEquals(ProviderConfig(ProviderKind.OPENAI, "sk-own", null, DefaultModels.OPENAI), settings.resolve(ProviderKind.OPENAI))
+        assertNull(settings.resolve(ProviderKind.OPENAI_COMPATIBLE))
+        settings.save(ProviderSettings(ProviderKind.OPENAI, "https://relay.example.com/v1", "", false), null)
+        assertNull(settings.resolve(ProviderKind.OPENAI))
     }
 }

@@ -100,6 +100,7 @@ fun buildChatItems(messages: List<StoredMessage>, liveSummaries: Map<String, Str
                     ToolStep(block.id, block.name, liveSummaries[block.id] ?: ToolLabels.describeCall(block.name, block.input), block.input, null),
                 )
                 is ContentBlock.ToolResult -> attachResult(block, key)
+                is ContentBlock.Reasoning -> Unit // 加密的，看不了
             }
         }
     }

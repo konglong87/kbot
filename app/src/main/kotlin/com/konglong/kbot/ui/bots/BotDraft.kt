@@ -75,6 +75,7 @@ val KnownToolGroups = listOf(
 @StringRes
 fun ProviderKind.labelRes(): Int = when (this) {
     ProviderKind.ANTHROPIC -> R.string.provider_anthropic
+    ProviderKind.OPENAI -> R.string.provider_openai
     ProviderKind.OPENAI_COMPATIBLE -> R.string.provider_openai_compatible
     ProviderKind.FAKE -> R.string.provider_fake
 }

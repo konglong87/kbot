@@ -138,9 +138,9 @@ class AnthropicModelProvider(
         if (request.system.isNotBlank()) {
             if (caching) builder.systemOfTextBlockParams(cachedSystem(request)) else builder.system(request.system)
         }
-        // 接口不接受空文本块
+        // 接口不接受空文本块；别家的推理内容它也看不懂
         val sendable = request.messages
-            .map { m -> m.role to m.content.filterNot { it is ContentBlock.Text && it.text.isEmpty() } }
+            .map { m -> m.role to m.content.filterNot { (it is ContentBlock.Text && it.text.isEmpty()) || it is ContentBlock.Reasoning } }
             .filter { (_, blocks) -> blocks.isNotEmpty() }
         sendable.forEachIndexed { i, (role, blocks) ->
             val params = blocks.mapIndexed { j, block -> toBlockParam(block, mark = caching && i == sendable.lastIndex && j == blocks.lastIndex) }
@@ -182,6 +182,7 @@ class AnthropicModelProvider(
                 .build(),
         )
         is ContentBlock.ToolResult -> ContentBlockParam.ofToolResult(toolResultParam(block, mark))
+        is ContentBlock.Reasoning -> error("发送前应当已经去掉")
     }
 
     private fun base64Source(block: ContentBlock.Image): Base64ImageSource =

@@ -21,7 +21,7 @@ import kotlinx.serialization.json.Json
  * 非敏感设置（地址、模型名）存 SharedPreferences，API Key 交给 [SecretStore]。
  *
  * [save] 的 apiKey 约定：null = 保持原来的密钥不动；空串 = 清除；其他 = 覆盖。
- * ANTHROPIC 和 OPENAI_COMPATIBLE 都要有密钥才算配好；OPENAI_COMPATIBLE 还要有地址和模型名。
+ * ANTHROPIC、OPENAI 和 OPENAI_COMPATIBLE 都要有密钥才算配好；OPENAI_COMPATIBLE 还要有地址和模型名。
  * FAKE 永远可用，不存任何东西。
  */
 class PrefsModelSettings internal constructor(
@@ -89,6 +89,7 @@ class PrefsModelSettings internal constructor(
 
     private suspend fun snapshot(): List<ProviderSettings> = listOf(
         read(ProviderKind.ANTHROPIC, hasApiKey = hasKey(ProviderKind.ANTHROPIC)),
+        read(ProviderKind.OPENAI, hasApiKey = hasKey(ProviderKind.OPENAI)),
         read(ProviderKind.OPENAI_COMPATIBLE, hasApiKey = hasKey(ProviderKind.OPENAI_COMPATIBLE)),
         ProviderSettings(ProviderKind.FAKE, null, FAKE_MODEL, hasApiKey = false),
     )
@@ -96,7 +97,11 @@ class PrefsModelSettings internal constructor(
     private suspend fun hasKey(kind: ProviderKind) = !secrets.get(secretKey(kind)).isNullOrBlank()
 
     private fun read(kind: ProviderKind, hasApiKey: Boolean): ProviderSettings {
-        val fallbackModel = if (kind == ProviderKind.ANTHROPIC) DefaultModels.ANTHROPIC else ""
+        val fallbackModel = when (kind) {
+            ProviderKind.ANTHROPIC -> DefaultModels.ANTHROPIC
+            ProviderKind.OPENAI -> DefaultModels.OPENAI
+            else -> ""
+        }
         return ProviderSettings(
             kind = kind,
             baseUrl = prefs.getString(baseUrlKey(kind), null)?.takeIf { it.isNotBlank() },

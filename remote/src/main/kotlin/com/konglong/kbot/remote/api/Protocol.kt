@@ -150,10 +150,11 @@ object Mapping {
     fun message(index: Int, m: ChatMessage) = MessageDto(
         index = index,
         role = if (m.role == Role.USER) "user" else "assistant",
-        blocks = m.content.map(::block),
+        blocks = m.content.mapNotNull(::block),
     )
 
-    private fun block(b: ContentBlock): BlockDto = when (b) {
+    private fun block(b: ContentBlock): BlockDto? = when (b) {
+        is ContentBlock.Reasoning -> null // 加密的推理内容，不往网页上发
         is ContentBlock.Text -> BlockDto("text", text = b.text)
         // 图片数据可能很大，网页上只显示占位
         is ContentBlock.Image -> BlockDto("image", mediaType = b.mediaType)

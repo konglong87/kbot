@@ -42,6 +42,14 @@ sealed interface ContentBlock {
     @SerialName("tool_use")
     data class ToolUse(val id: String, val name: String, val input: JsonObject) : ContentBlock
 
+    /**
+     * 模型的推理内容，由服务端加密，kbot 看不懂也不展示，下一步原样带回去，模型才能接着想。
+     * 只有 [owner] 那一家认识，发给别家时要去掉。
+     */
+    @Serializable
+    @SerialName("reasoning")
+    data class Reasoning(val owner: ProviderKind, val item: JsonObject) : ContentBlock
+
     /** 工具执行结果，只允许文字和图片。 */
     @Serializable
     @SerialName("tool_result")

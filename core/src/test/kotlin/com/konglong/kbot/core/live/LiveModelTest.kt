@@ -55,10 +55,10 @@ import kotlin.test.assertTrue
 /**
  * 用真实模型跑的测试，默认跳过。要跑时设置环境变量（密钥只在运行时读，不进仓库、不打日志）：
  *
- *     KBOT_LIVE_BASE_URL=https://.../v1 KBOT_LIVE_API_KEY=... KBOT_LIVE_MODEL=... [KBOT_LIVE_FALLBACK_MODEL=...] \
+ *     KBOT_LIVE_BASE_URL=https://.../v1 KBOT_LIVE_API_KEY=... KBOT_LIVE_MODEL=... [KBOT_LIVE_FALLBACK_MODEL=...] [KBOT_LIVE_PROTOCOL=responses] \
  *         ./gradlew :core:test --tests '*LiveModelTest*' --rerun
  *
- * 手机用一个在内存里模拟「设置」应用的假屏幕代替，其余都是真实代码：OpenAI 兼容提供方、智能体循环、session 运行时、手机工具、记忆。
+ * 手机用一个在内存里模拟「设置」应用的假屏幕代替，其余都是真实代码：模型提供方（默认 Chat Completions，KBOT_LIVE_PROTOCOL=responses 时走 Responses）、智能体循环、session 运行时、手机工具、记忆。
  * 过程记录写到 core/build/live-report.txt。
  */
 class LiveModelTest {
@@ -67,11 +67,12 @@ class LiveModelTest {
     private val model = System.getenv("KBOT_LIVE_MODEL")
     /** 可选：备用模型，同一个地址和密钥。 */
     private val fallbackModel = System.getenv("KBOT_LIVE_FALLBACK_MODEL")?.takeIf { it.isNotBlank() }
+    private val kind = if (System.getenv("KBOT_LIVE_PROTOCOL") == "responses") ProviderKind.OPENAI else ProviderKind.OPENAI_COMPATIBLE
     private val report = File("build/live-report.txt")
 
     private fun requireLive() = assumeTrue("没有设置 KBOT_LIVE_* 环境变量，跳过真实模型测试", !baseUrl.isNullOrBlank() && !apiKey.isNullOrBlank() && !model.isNullOrBlank())
 
-    private fun config() = ProviderConfig(ProviderKind.OPENAI_COMPATIBLE, apiKey!!, baseUrl, model!!)
+    private fun config() = ProviderConfig(kind, apiKey!!, baseUrl, model!!)
 
     private fun log(line: String) {
         report.parentFile?.mkdirs()
@@ -104,6 +105,25 @@ class LiveModelTest {
             log("   最终回复：${env.messages.list(id).last().text.take(200)}")
             assertEquals(SessionState.COMPLETED, env.sessions.get(id)!!.state, env.sessions.get(id)!!.lastError)
             assertTrue(phone.darkOn, "深色主题没有被打开")
+        } finally {
+            env.close()
+        }
+    }
+
+    @Test
+    fun `同一个对话接着说第二句，历史能带回去，日志里有缓存数据`() = runBlocking {
+        requireLive()
+        val phone = SimulatedSettingsPhone()
+        val env = Env(phone, groups = setOf(ToolGroups.PHONE))
+        try {
+            val id = env.run("打开设置，进到「显示」，把「深色主题」打开。")
+            assertEquals(SessionState.COMPLETED, env.sessions.get(id)!!.state, env.sessions.get(id)!!.lastError)
+            assertTrue(phone.darkOn)
+            env.run("再把「深色主题」关掉。", id)
+            log("== 连续两句：状态 ${env.sessions.get(id)!!.state}，深色主题=${phone.darkOn}，用时和缓存：")
+            env.timings.forEach { log("   $it") }
+            assertEquals(SessionState.COMPLETED, env.sessions.get(id)!!.state, env.sessions.get(id)!!.lastError)
+            assertTrue(!phone.darkOn, "第二句没有把深色主题关掉")
         } finally {
             env.close()
         }
@@ -151,14 +171,15 @@ class LiveModelTest {
         val bus = FlowEventBus(4096)
         val toolLog = mutableListOf<String>()
         val switchNotes = mutableListOf<String>()
+        val timings = mutableListOf<String>()
         private val tools = PhoneTools.create(DefaultSensitivityClassifier(), PhoneToolConfig(settleMillis = 50, stableMillis = 50, extraReads = 1, launchExtraMillis = 50)) +
             MemoryTools.create(memories)
         private val runtime = DefaultSessionRuntime(
             scope = scope,
             bots = bots, sessions = sessions, messages = messages,
             settings = FakeSettings(
-                mutableMapOf(ProviderKind.OPENAI_COMPATIBLE to config()),
-                fallbackRoutes = listOfNotNull(fallbackModel?.let { com.konglong.kbot.core.settings.ModelRoute(ProviderKind.OPENAI_COMPATIBLE, it) }),
+                mutableMapOf(kind to config()),
+                fallbackRoutes = listOfNotNull(fallbackModel?.let { com.konglong.kbot.core.settings.ModelRoute(kind, it) }),
             ),
             providers = DefaultModelProviderFactory(),
             agent = DefaultAgentRunner(),
@@ -169,11 +190,12 @@ class LiveModelTest {
             virtualDisplays = null,
             limits = AgentLimits(maxSteps = 20),
             contributors = listOf(MemoryPromptContributor(memories)),
+            trace = { synchronized(timings) { timings += it } },
         )
 
         init {
             runBlocking {
-                val bot = testBot(groups = groups, provider = ProviderKind.OPENAI_COMPATIBLE)
+                val bot = testBot(groups = groups, provider = kind)
                 bots.upsert(bot.copy(model = bot.model.copy(model = primaryModel)))
             }
             scope.launch {
@@ -188,11 +210,11 @@ class LiveModelTest {
             }
         }
 
-        suspend fun run(text: String): String {
-            val s = sessions.create("b1", "新对话")
-            assertTrue(runtime.send(s.id, UserTurn(text)))
-            withTimeout(300_000) { sessions.observe(s.id).first { it?.state == SessionState.COMPLETED || it?.state == SessionState.FAILED } }
-            return s.id
+        suspend fun run(text: String, session: String? = null): String {
+            val id = session ?: sessions.create("b1", "新对话").id
+            assertTrue(runtime.send(id, UserTurn(text)))
+            withTimeout(300_000) { sessions.observe(id).first { it?.state == SessionState.COMPLETED || it?.state == SessionState.FAILED } }
+            return id
         }
 
         fun close() = scope.cancel()

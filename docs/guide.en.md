@@ -20,6 +20,7 @@ kbot → Settings → Models:
 | Option | What to fill in |
 |---|---|
 | Claude | API key; leave the base URL empty. Default model `claude-opus-5-5` |
+| OpenAI (GPT / Codex) | An OpenAI Platform API key, billed by usage; leave the base URL empty. Default model `gpt-6.3-astra`; use any GPT or Codex model your account can access. Signing in with a ChatGPT account isn't supported yet |
 | OpenAI-compatible | Base URL (up to `/v1`), API key, model name. Works with most hosted models |
 | OpenRouter free route | Base URL `https://openrouter.ai/api/v1`, model `openrouter/free`, plus your own API key. A shared free pool: it may be rate-limited, and real-time voice is not guaranteed |
 | Demo model | Nothing. Understands only sentences like "open Settings, tap 「显示」, turn 「深色主题」 on" — for a first look |

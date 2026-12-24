@@ -20,6 +20,7 @@ kbot →「设置」→「模型」：
 | 选项 | 要填什么 |
 |---|---|
 | Claude | API Key；服务地址一般留空，默认模型 `claude-opus-5-5` |
+| OpenAI（GPT / Codex） | OpenAI 平台的 API Key，按用量计费；服务地址一般留空，默认模型 `gpt-6.3-astra`，可以改成你账号能用的 GPT 或 Codex 模型。暂不支持用 ChatGPT 账号登录 |
 | OpenAI 兼容接口 | 服务地址（到 `/v1` 为止）、API Key、模型名。大多数国内模型都提供这种接口 |
 | OpenRouter 免费路由 | 服务地址填 `https://openrouter.ai/api/v1`，模型填 `openrouter/free`，再填自己的 API Key；这是动态共享免费池，可能限流，不保证实时语音能力 |
 | 演示模型 | 不用填。只听得懂「打开设置，点「显示」，把「深色主题」打开」这种句式，用来先体验 |

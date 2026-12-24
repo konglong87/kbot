@@ -20,7 +20,7 @@ Module interfaces, data flow and threading are in [ARCHITECTURE.md](../ARCHITECT
 
 - **Bots and sessions are first-class.** A session has a state machine: idle, running, awaiting confirmation, completed, failed.
 - **The agent loop runs on the phone**: call the model → run tools → feed results back. Step limit, stop-when-no-progress, exponential backoff for retryable errors (5 s start for rate limits and overload); old screenshots and old full-screen dumps are trimmed from the history sent to the model.
-- **One tool protocol, two providers**: Claude via the official Java SDK, OpenAI-compatible APIs via our own SSE parser; tool definitions are shared.
+- **One tool protocol, three APIs**: Claude via the official Java SDK, OpenAI via Responses, and other services via Chat Completions, the last two with our own SSE parser; tool definitions are shared.
 - **Automatic model fallback**: candidates are tried in order, a failing model cools down for a minute; if all fail, a retryable error is handed back to the loop's backoff.
 - **Screens**: the main screen uses accessibility reading and gestures; background virtual displays are created by a small process running as shell (trusted, public, own focus), read through accessibility and driven by injected input. One session per display at a time; others queue.
 - **Safety**: payments, sending messages, deleting, granting permissions, typing into password fields, etc. ask the user first; on-screen text is treated as data, never as instructions.

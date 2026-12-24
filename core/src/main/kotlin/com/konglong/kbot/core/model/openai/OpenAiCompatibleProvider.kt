@@ -13,18 +13,12 @@ import com.konglong.kbot.core.model.ProviderKind
 import com.konglong.kbot.core.model.Role
 import com.konglong.kbot.core.model.StopReason
 import com.konglong.kbot.core.model.Usage
-import com.konglong.kbot.core.model.lenientJson
 import com.konglong.kbot.core.model.parseToolInput
 import com.konglong.kbot.core.tool.ToolSpec
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.job
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -35,19 +29,13 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -65,78 +53,18 @@ class OpenAiCompatibleProvider(
 
     override fun stream(request: ModelRequest): Flow<ModelStreamEvent> = flow {
         val endpoint = endpoint ?: throw ModelException(ModelException.Kind.BAD_REQUEST, "OpenAI 兼容接口还没填写服务地址")
-        val body = buildRequestBody(request).toString().toRequestBody(JSON_TYPE)
-        val httpRequest = Request.Builder()
-            .url(endpoint)
-            .header("Authorization", "Bearer ${config.apiKey}")
-            .header("Accept", "text/event-stream")
-            .post(body)
-            .build()
-        val call = http.newCall(httpRequest)
-        val onCancel = currentCoroutineContext().job.invokeOnCompletion { cause -> if (cause != null) call.cancel() }
-        try {
-            val response = try {
-                call.execute()
-            } catch (e: IOException) {
-                if (!currentCoroutineContext().isActive) throw CancellationException("已取消")
-                throw ModelErrors.network(e)
+        http.postForStream(endpoint, config, buildRequestBody(request)) { resp ->
+            val acc = ChunkAccumulator()
+            val whole = resp.wholeJson()
+            val sawDone = if (whole != null) {
+                acc.acceptWhole(whole) { emit(it) }
+                true
+            } else {
+                resp.forEachData { chunk -> acc.acceptChunk(chunk) { emit(it) } }
             }
-            response.use { resp ->
-                if (!resp.isSuccessful) {
-                    val text = runCatching { resp.peekBody(MAX_ERROR_BYTES).string() }.getOrNull()
-                    throw ModelErrors.fromHttp(resp.code, text, resp.header("Retry-After"))
-                }
-                try {
-                    readBody(resp) { emit(it) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: ModelException) {
-                    throw e
-                } catch (e: IOException) {
-                    if (!currentCoroutineContext().isActive) throw CancellationException("已取消")
-                    throw ModelErrors.network(e)
-                }
-            }
-        } finally {
-            onCancel.dispose()
+            emit(ModelStreamEvent.Completed(acc.finish(sawDone)))
         }
     }.flowOn(Dispatchers.IO)
-
-    private suspend fun readBody(resp: Response, emit: suspend (ModelStreamEvent) -> Unit) {
-        val responseBody = resp.body ?: throw ModelException(ModelException.Kind.SERVER, "模型服务返回了空响应")
-        val contentType = responseBody.contentType()?.toString().orEmpty()
-        if (contentType.contains("json", ignoreCase = true) && !contentType.contains("event-stream", ignoreCase = true)) {
-            // 有的服务不认 stream=true，直接给整个 JSON。
-            val text = responseBody.string()
-            val acc = ChunkAccumulator()
-            acc.acceptWhole(parseJson(text), emit)
-            emit(ModelStreamEvent.Completed(acc.finish(sawDone = true)))
-            return
-        }
-        val acc = ChunkAccumulator()
-        val source = responseBody.source()
-        var sawDone = false
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            val line = source.readUtf8Line() ?: break
-            if (!line.startsWith("data:")) continue
-            val data = line.removePrefix("data:").trim()
-            if (data.isEmpty()) continue
-            if (data == "[DONE]") {
-                sawDone = true
-                break
-            }
-            acc.acceptChunk(parseJson(data), emit)
-        }
-        emit(ModelStreamEvent.Completed(acc.finish(sawDone)))
-    }
-
-    private fun parseJson(text: String): JsonObject =
-        try {
-            lenientJson.parseToJsonElement(text).jsonObject
-        } catch (e: Exception) {
-            throw ModelException(ModelException.Kind.SERVER, "模型服务返回了无法解析的数据：${text.take(120)}", cause = e)
-        }
 
     // ---- 请求翻译 ----
 
@@ -147,16 +75,10 @@ class OpenAiCompatibleProvider(
 
     private fun cacheStyle(request: ModelRequest): CacheStyle = when {
         !request.worthCaching -> CacheStyle.AUTOMATIC
-        host == "api.openai.com" && !routesByItself(request.model) -> CacheStyle.SESSION_KEY
+        host == "api.openai.com" && !usesCacheBreakpoints(request.model) -> CacheStyle.SESSION_KEY
         host == "openrouter.ai" && request.model.startsWith("anthropic/") -> CacheStyle.MARK_ALL
         host == "openrouter.ai" && request.model.startsWith("qwen/") -> CacheStyle.MARK_SYSTEM
         else -> CacheStyle.AUTOMATIC
-    }
-
-    /** GPT-5.6 起不再靠会话标识来提高命中率。 */
-    private fun routesByItself(model: String): Boolean {
-        val (major, minor) = Regex("^gpt-(\\d+)(?:\\.(\\d+))?").find(model)?.destructured ?: return false
-        return major.toInt() > 5 || (major.toInt() == 5 && (minor.toIntOrNull() ?: 0) >= 6)
     }
 
     private fun systemMessage(request: ModelRequest, style: CacheStyle): JsonObject = buildJsonObject {
@@ -279,8 +201,6 @@ class OpenAiCompatibleProvider(
 
     companion object {
         private val EPHEMERAL = buildJsonObject { put("type", "ephemeral") }
-        private const val MAX_ERROR_BYTES = 4096L
-        private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)

@@ -5,6 +5,8 @@
 
     <string name="settings_section_models">模型</string>
     <string name="settings_anthropic_title">Claude</string>
+    <string name="settings_openai_own_title">OpenAI（GPT / Codex）</string>
+    <string name="settings_openai_own_hint">用 OpenAI 平台的 API Key，按用量计费，不是 ChatGPT 套餐。模型名可以改成你账号能用的 GPT 或 Codex 模型。</string>
     <string name="settings_openai_title">OpenAI 兼容接口</string>
     <string name="settings_openai_hint">填任何兼容 OpenAI 接口的服务地址，例如自己部署的网关。</string>
     <string name="settings_openrouter_free_preset">填入免费试用配置</string>
@@ -55,6 +57,7 @@
     <string name="settings_fallback_model">模型名</string>
     <string name="settings_fallback_add">添加</string>
     <string name="settings_fallback_kind_claude">Claude</string>
+    <string name="settings_fallback_kind_openai_own">OpenAI</string>
     <string name="settings_fallback_kind_openai">OpenAI 兼容</string>
     <string name="settings_fallback_kind_fake">演示</string>
     <string name="settings_key_dropped_toast">服务地址换了，原来的 API Key 已作废，请重新输入。</string>

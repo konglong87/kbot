@@ -166,9 +166,22 @@ private fun ProviderCard(ui: ProviderUi, onSave: (baseUrl: String, model: String
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                stringResource(if (isOpenAi) R.string.settings_openai_title else R.string.settings_anthropic_title),
+                stringResource(
+                    when (s.kind) {
+                        ProviderKind.OPENAI -> R.string.settings_openai_own_title
+                        ProviderKind.OPENAI_COMPATIBLE -> R.string.settings_openai_title
+                        else -> R.string.settings_anthropic_title
+                    },
+                ),
                 style = MaterialTheme.typography.titleMedium,
             )
+            if (s.kind == ProviderKind.OPENAI) {
+                Text(
+                    stringResource(R.string.settings_openai_own_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (isOpenAi) {
                 Text(
                     stringResource(R.string.settings_openai_hint),

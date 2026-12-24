@@ -369,4 +369,11 @@ class RemoteApiTest {
         assertEquals(500, r.status)
         assertFalse(r.text().contains("秘密"))
     }
+
+    @Test fun `加密的推理内容不发到网页上`() {
+        val thought = ContentBlock.Reasoning(com.konglong.kbot.core.model.ProviderKind.OPENAI,
+            kotlinx.serialization.json.JsonObject(mapOf("encrypted_content" to kotlinx.serialization.json.JsonPrimitive("密文"))))
+        val sent = com.konglong.kbot.remote.api.Mapping.message(0, ChatMessage(Role.ASSISTANT, listOf(thought, ContentBlock.Text("好"))))
+        assertEquals(listOf("text"), sent.blocks.map { it.type })
+    }
 }

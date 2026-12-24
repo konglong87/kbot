@@ -8,6 +8,7 @@ class ScreenUnavailableException(message: String) : IllegalStateException(messag
 
 internal fun providerDisplayName(kind: ProviderKind): String = when (kind) {
     ProviderKind.ANTHROPIC -> "Claude"
+    ProviderKind.OPENAI -> "OpenAI"
     ProviderKind.OPENAI_COMPATIBLE -> "OpenAI 兼容接口"
     ProviderKind.FAKE -> "演示模型"
 }

@@ -35,6 +35,7 @@
     <string name="bot_edit_discard_confirm">放弃</string>
 
     <string name="provider_anthropic">Claude</string>
+    <string name="provider_openai">OpenAI</string>
     <string name="provider_openai_compatible">OpenAI 兼容</string>
     <string name="provider_fake">演示（本地假模型）</string>
 

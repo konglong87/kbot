@@ -56,7 +56,7 @@ class SettingsViewModelTest {
         val vm = SettingsViewModel(settings, secrets)
         vm.providers.launchIn(backgroundScope)
 
-        assertEquals(listOf(ProviderKind.ANTHROPIC, ProviderKind.OPENAI_COMPATIBLE), vm.providers.first { it.isNotEmpty() }.map { it.settings.kind })
+        assertEquals(listOf(ProviderKind.ANTHROPIC, ProviderKind.OPENAI, ProviderKind.OPENAI_COMPATIBLE), vm.providers.first { it.isNotEmpty() }.map { it.settings.kind })
 
         vm.save(ProviderKind.ANTHROPIC, "", "claude-opus-5-5", "sk-ant-abcdefgwxyz")
         val saved = vm.providers.first { it[0].settings.hasApiKey }[0]
